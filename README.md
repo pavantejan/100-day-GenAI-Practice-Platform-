@@ -33,13 +33,24 @@ npm run build    # production build into dist/
 npm run preview  # serve the production build locally
 ```
 
-Python runs in the browser via Pyodide, loaded from a CDN at runtime —
-it is never bundled. The first Run on a day loads it (about 10–20 MB,
-cached after that). If one CDN fails (slow or flaky mobile data), the
-worker retries the next in order — jsDelivr, unpkg, then pyodide.org —
-and a failed load is recoverable: tapping Run tries again instead of
-needing a page reload. Runs that need numpy get a 60-second timeout
-(15 seconds otherwise) because numpy downloads on first use.
+Python runs in the browser via Pyodide, self-hosted from the same origin
+(dist/pyodide/, copied there at build time by scripts/copy-pyodide.mjs
+from the pyodide npm package plus the numpy wheel, downloaded once per
+build) — it is never bundled into the JS. The first Run on a day loads it
+(about 15 MB core + 12 MB numpy when needed, cached after that). If the
+self-hosted copy fails, the worker falls back to the CDNs in order —
+jsDelivr, unpkg, then pyodide.org — and a stalled source fails fast
+(30 seconds) instead of hanging. A failed load is recoverable: tapping
+Run tries again instead of needing a page reload. Runs that need numpy
+get a 60-second timeout (15 seconds otherwise).
+
+WARNING: the worker must stay a classic worker (vite.config.ts,
+worker.format "iife"). pyodide-worker.ts loads Pyodide with
+importScripts, which does not exist in module workers — with format
+"es" every init attempt threw "importScripts is not defined" and Run
+never worked in any browser (found 2026-11-28, after the CDN was
+wrongly blamed). Do not change the format back without rewriting the
+worker to use dynamic import() of the ESM Pyodide build.
 
 ## Deploy to GitHub Pages
 

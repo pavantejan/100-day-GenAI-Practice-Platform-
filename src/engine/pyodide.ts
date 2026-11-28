@@ -1,8 +1,9 @@
 import PyodideWorker from "./pyodide-worker.ts?worker";
 
 /**
- * Runs Python in a Web Worker (Pyodide from the CDN — never bundled).
- * A run that hangs past the timeout kills the worker and reports a
+ * Runs Python in a Web Worker. Pyodide is self-hosted (dist/pyodide/,
+ * same origin as the site) with the CDNs as fallback — never bundled into
+ * the JS. A run that hangs past the timeout kills the worker and reports a
  * timeout, so an infinite loop can never freeze the page.
  */
 
@@ -122,7 +123,10 @@ class PyodideRunner {
     }
     this.setState("loading");
     const worker = this.spawn();
-    worker.postMessage({ type: "init" });
+    // Same-origin URL of the self-hosted Pyodide copy (dist/pyodide/).
+    // Resolves against the page URL, so it works under any subpath.
+    const pyodideBase = new URL("pyodide/", document.baseURI).href;
+    worker.postMessage({ type: "init", pyodideBase });
     return new Promise((resolve, reject) => {
       this.readyWaiters.push({ resolve, reject });
     });

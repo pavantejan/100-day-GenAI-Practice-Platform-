@@ -8,6 +8,12 @@ export default defineConfig({
   base: "./",
   plugins: [react(), tailwindcss()],
   worker: {
-    format: "es",
+    // Classic worker (iife), NOT a module worker: pyodide-worker.ts loads
+    // Pyodide with importScripts, which does not exist in module workers.
+    // With format "es" every init attempt threw "importScripts is not
+    // defined" and Run never worked in any browser — the CDN was never the
+    // problem. Do not change this back without also rewriting the worker
+    // to use dynamic import() of the ESM Pyodide build.
+    format: "iife",
   },
 });

@@ -74,7 +74,7 @@ export function TryIt({ example }: { example: TryItExample }) {
           Example — {example.title}
         </p>
         <span className="text-xs text-ink3">
-          {status === "loading" && "Python loading…"}
+          {status === "loading" && "Python loading… (one-time ~15 MB download, then cached)"}
           {status === "ready" && "Python ready"}
           {status === "error" && "Python failed to load — tap Run to try again"}
           {status === "idle" && "Python not started yet"}
