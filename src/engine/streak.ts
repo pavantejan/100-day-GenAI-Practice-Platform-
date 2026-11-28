@@ -13,9 +13,9 @@ import type { DayProgress } from "../progress/types";
  * caller merges them: a program day counts when it is complete in
  * either track (see ProgressContext).
  *
- * Solo v1 note: exam and capstone days cannot be completed yet (no exam
- * engine, no peer review), so they are skipped in the sequence rather
- * than counted as gaps. The full rule applies them when they are built.
+ * Exam and capstone days complete under the full rule (outline §3b):
+ * exam on a passed quiz, capstone when the learner marks the build done.
+ * Buffer days count automatically and never block.
  */
 
 export interface StreakResult {
@@ -28,28 +28,22 @@ export interface StreakResult {
 function isDone(days: Record<string, DayProgress>, meta: DayMeta): boolean {
   // Buffer days never block: they count automatically.
   if (meta.kind === "buffer") return true;
-  return isDayComplete(days[String(meta.day)]);
+  return isDayComplete(days[String(meta.day)], meta.kind);
 }
 
 export function computeStreak(days: Record<string, DayProgress>, metas: DayMeta[]): StreakResult {
-  const sequence = metas
-    .filter((m) => m.kind === "content" || m.kind === "buffer")
-    .sort((a, b) => a.day - b.day);
+  // Every program day is in the sequence; buffer days count automatically
+  // via isDone, exam/capstone days under the full completion rule.
+  const sequence = [...metas].sort((a, b) => a.day - b.day);
 
   // Freezes: 1 per week, earned by completing all non-buffer program days
   // that week; max 1 banked. A program week is 5 consecutive day numbers.
-  // A week containing exam/capstone days cannot be earned in solo v1,
-  // because those days are not completable yet.
   let freezesEarned = 0;
   for (let start = 1; start <= 100; start += 5) {
     const week = metas.filter((m) => m.day >= start && m.day < start + 5);
     const required = week.filter((m) => m.kind !== "buffer");
     if (required.length === 0) continue;
-    const complete = required.every((m) => {
-      if (m.kind === "content") return isDayComplete(days[String(m.day)]);
-      // exam / capstone: not completable in solo v1
-      return false;
-    });
+    const complete = required.every((m) => isDayComplete(days[String(m.day)], m.kind));
     if (complete) freezesEarned += 1;
   }
   // Max 1 banked at a time.

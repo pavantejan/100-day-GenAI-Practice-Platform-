@@ -28,15 +28,16 @@ export function Review() {
       dp.lessonDone ||
         dp.challenge ||
         dp.bugHunt ||
-        dp.quiz,
+        dp.quiz ||
+        dp.capstoneDone,
     );
   };
 
   const inProgress = contentDays.filter(
-    (m) => started(m.day) && !isDayComplete(progress.days[String(m.day)]),
+    (m) => started(m.day) && !isDayComplete(progress.days[String(m.day)], m.kind),
   );
   const completed = contentDays.filter((m) =>
-    isDayComplete(progress.days[String(m.day)]),
+    isDayComplete(progress.days[String(m.day)], m.kind),
   );
   const secondLook = completed.filter((m) => {
     const dp = progress.days[String(m.day)];
@@ -49,9 +50,10 @@ export function Review() {
     );
   });
 
-  const otherInProgress = Object.values(otherDays).filter(
-    (dp) => dp && !isDayComplete(dp),
-  ).length;
+  const otherInProgress = Object.entries(otherDays).filter(([key, dp]) => {
+    const kind = TRACKS[otherTrack].days[Number(key) - 1]?.kind ?? "content";
+    return dp && !isDayComplete(dp, kind);
+  }).length;
   const otherCompleted = progress.completedDaysByTrack[otherTrack];
 
   const row = (m: (typeof contentDays)[number], note?: string) => (
@@ -66,7 +68,7 @@ export function Review() {
         {note && <span className="block truncate text-xs text-ink3">{note}</span>}
       </span>
       <span className="shrink-0 text-xs tabular-nums text-ink2">
-        {dayXp(progress.days[String(m.day)])} XP
+        {dayXp(progress.days[String(m.day)], m.kind)} XP
       </span>
     </Link>
   );

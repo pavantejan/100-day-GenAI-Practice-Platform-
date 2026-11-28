@@ -37,12 +37,29 @@ export function DayView() {
     );
   }
 
-  const complete = isDayComplete(dp);
-  const parts = [
-    Boolean(dp?.challenge?.passed),
-    Boolean(dp?.bugHunt?.passed),
-    Boolean(dp?.quiz?.passed),
-  ];
+  const complete = isDayComplete(dp, meta.kind);
+  const parts =
+    meta.kind === "exam"
+      ? [Boolean(dp?.quiz?.passed)]
+      : meta.kind === "capstone"
+        ? [Boolean(dp?.capstoneDone)]
+        : [
+            Boolean(dp?.challenge?.passed),
+            Boolean(dp?.bugHunt?.passed),
+            Boolean(dp?.quiz?.passed),
+          ];
+  const partsLabel =
+    meta.kind === "exam"
+      ? "Quiz"
+      : meta.kind === "capstone"
+        ? "Capstone build"
+        : "Challenge · bug hunt · quiz";
+  const exercisesLabel =
+    meta.kind === "exam"
+      ? "Exam"
+      : meta.kind === "capstone"
+        ? "Complete the capstone"
+        : "Exercises";
 
   const nav = (
     <div className="flex items-center justify-between border-t border-line pt-4">
@@ -82,19 +99,27 @@ export function DayView() {
           <p className="mt-1 text-sm text-ink2">{meta.concept}</p>
         </div>
         <Card className="p-5">
-          <p className="text-sm text-ink">
-            Full content for this day is not written yet.
-          </p>
-          <p className="mt-2 text-sm text-ink2">
-            The title and concept above come from the curriculum outline. Content is
-            written one week ahead of the cohort, so this day opens when its week
-            arrives. You can read the outline now — completion unlocks in order.
-          </p>
-          <p className="mt-2 text-sm text-ink2">
-            {meta.kind === "exam" && "This is a phase exam day: it tests the previous 16 days."}
-            {meta.kind === "capstone" && "This is a capstone day: a two-day build that closes the phase."}
-            {meta.kind === "buffer" && "This is a buffer day: catch-up and review, no new material."}
-          </p>
+          {meta.kind === "buffer" ? (
+            <p className="text-sm text-ink">
+              Buffer day — catch-up and review, no new material. Use it to finish
+              anything you missed this phase, or demo your capstone.
+            </p>
+          ) : (
+            <>
+              <p className="text-sm text-ink">
+                Full content for this day is not written yet.
+              </p>
+              <p className="mt-2 text-sm text-ink2">
+                The title and concept above come from the curriculum outline. Content is
+                written one week ahead of the cohort, so this day opens when its week
+                arrives. You can read the outline now — completion unlocks in order.
+              </p>
+              <p className="mt-2 text-sm text-ink2">
+                {meta.kind === "exam" && "This is a phase exam day: it tests the previous 16 days."}
+                {meta.kind === "capstone" && "This is a capstone day: a two-day build that closes the phase."}
+              </p>
+            </>
+          )}
         </Card>
         {nav}
       </div>
@@ -116,8 +141,8 @@ export function DayView() {
         <div className="mt-4 w-72 max-w-full">
           <ProgressRule done={parts} />
           <p className="mt-2 text-xs text-ink3">
-            Challenge · bug hunt · quiz
-            {complete ? ` · day complete, ${dayXp(dp)} XP earned` : ""}
+            {partsLabel}
+            {complete ? ` · day complete, ${dayXp(dp, meta.kind)} XP earned` : ""}
           </p>
         </div>
       </div>
@@ -126,8 +151,20 @@ export function DayView() {
         <Card className="border-good/40 p-4">
           <p className="flex items-center gap-2 text-sm text-good">
             <Check size={16} strokeWidth={1.5} aria-hidden />
-            Day complete — {dayXp(dp)} XP earned.
+            Day complete — {dayXp(dp, meta.kind)} XP earned.
           </p>
+        </Card>
+      )}
+
+      {content.brief && (
+        <Card className="p-5">
+          <p className="text-xs font-medium text-ink3" style={{ letterSpacing: "0.04em" }}>
+            Capstone brief
+          </p>
+          <div
+            className="lesson mt-2"
+            dangerouslySetInnerHTML={{ __html: renderMarkdown(content.brief) }}
+          />
         </Card>
       )}
 
@@ -156,7 +193,7 @@ export function DayView() {
               className="flex items-baseline gap-2 text-left text-sm text-ink2 transition-colors hover:text-accent"
             >
               <span className="font-mono text-xs tabular-nums text-ink3">{sections.length + 1}.</span>
-              Exercises
+              {exercisesLabel}
             </button>
           </li>
         </ol>
@@ -210,9 +247,13 @@ export function DayView() {
 
       <section id={`section-${sections.length}`} className="scroll-mt-4 space-y-6">
         <div>
-          <h2 className="text-lg font-medium leading-snug text-ink">Exercises</h2>
+          <h2 className="text-lg font-medium leading-snug text-ink">{exercisesLabel}</h2>
           <p className="mt-1 text-sm text-ink2">
-            The graded part of the day: a coding challenge, a bug hunt, then the quiz.
+            {meta.kind === "exam"
+              ? "The exam: 5 questions on the last 16 days. 4 or more correct passes — 80%, the phase gate."
+              : meta.kind === "capstone"
+                ? "The build: work through the brief above, get it running with its tests passing, then mark the capstone complete below."
+                : "The graded part of the day: a coding challenge, a bug hunt, then the quiz."}
             {dp?.lessonDone ? null : " Mark the lesson as read below for 10 XP."}
           </p>
         </div>
@@ -234,6 +275,31 @@ export function DayView() {
             </button>
           )}
         </div>
+
+        {meta.kind === "capstone" && (
+          <div>
+            {dp?.capstoneDone ? (
+              <p className="flex items-center gap-2 text-sm text-good">
+                <Check size={16} strokeWidth={1.5} aria-hidden />
+                Capstone complete · 100 XP
+              </p>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => progress.markCapstoneDone(content.day)}
+                  className="inline-flex items-center gap-2 rounded-lg border border-line bg-raised px-3 py-1.5 text-sm text-ink transition-colors hover:bg-card"
+                >
+                  <Check size={16} strokeWidth={1.5} aria-hidden />
+                  Mark capstone complete (100 XP)
+                </button>
+                <p className="mt-2 text-xs text-ink3">
+                  Only mark it complete when the build runs and its tests pass.
+                </p>
+              </>
+            )}
+          </div>
+        )}
 
         {content.challenge && (
           <div>

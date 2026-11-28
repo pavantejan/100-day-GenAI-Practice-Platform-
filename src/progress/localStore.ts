@@ -19,6 +19,7 @@ function validateDay(raw: unknown): DayProgress | null {
       typeof (x as Record<string, unknown>).solutionViewed === "boolean" &&
       typeof (x as Record<string, unknown>).passed === "boolean");
   if (!ex(d.challenge) || !ex(d.bugHunt)) return null;
+  if (d.capstoneDone !== undefined && typeof d.capstoneDone !== "boolean") return null;
   if (d.quiz !== undefined) {
     const q = d.quiz as Record<string, unknown>;
     if (

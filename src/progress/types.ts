@@ -20,6 +20,8 @@ export interface DayProgress {
   challenge?: ExerciseProgress;
   bugHunt?: ExerciseProgress;
   quiz?: QuizProgress;
+  /** Solo capstone completion: learner marks the build done once it runs and its tests pass. */
+  capstoneDone?: boolean;
 }
 
 /** One track's progress: per-day records and code drafts. */

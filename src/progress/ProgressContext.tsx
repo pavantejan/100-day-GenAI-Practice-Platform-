@@ -33,14 +33,16 @@ interface ProgressApi {
   /** merged streak: a program day counts when it is complete in either track */
   streak: number;
   freezesBanked: number;
-  /** completed content days, both tracks together (0–200) */
+  /** completed non-buffer days, both tracks together (0–190) */
   completedDays: number;
   completedDaysByTrack: Record<TrackId, number>;
-  /** first incomplete content day in the active track (1–100), or 101 when done */
+  /** first incomplete non-buffer day in the active track (1–100), or 101 when done */
   nextDay: number;
   nextDayByTrack: Record<TrackId, number>;
   dayMeta: (day: number) => DayMeta;
   markLessonDone: (day: number) => void;
+  /** Solo capstone completion: learner marks the build done once it runs and its tests pass. */
+  markCapstoneDone: (day: number) => void;
   recordAttempt: (day: number, kind: ExerciseKind, passed: boolean) => void;
   useHint: (day: number, kind: ExerciseKind) => void;
   viewSolution: (day: number, kind: ExerciseKind) => void;
@@ -88,10 +90,11 @@ function mergedDays(state: ProgressState): Record<string, DayProgress> {
   const merged: Record<string, DayProgress> = {};
   for (let day = 1; day <= 100; day += 1) {
     const key = String(day);
+    const kind = TRACKS.genai.days[day - 1].kind;
     const g = state.tracks.genai.days[key];
     const i = state.tracks.interview.days[key];
-    if (isDayComplete(g)) merged[key] = g;
-    else if (isDayComplete(i)) merged[key] = i;
+    if (isDayComplete(g, kind)) merged[key] = g;
+    else if (isDayComplete(i, kind)) merged[key] = i;
     else if (g ?? i) merged[key] = (g ?? i) as DayProgress;
   }
   return merged;
@@ -102,13 +105,13 @@ function countCompleted(
   track: TrackId,
 ): number {
   return TRACKS[track].days.filter(
-    (m) => m.kind === "content" && isDayComplete(state.tracks[track].days[String(m.day)]),
+    (m) => m.kind !== "buffer" && isDayComplete(state.tracks[track].days[String(m.day)], m.kind),
   ).length;
 }
 
 function nextIncomplete(state: ProgressState, track: TrackId): number {
   const found = TRACKS[track].days.find(
-    (m) => m.kind === "content" && !isDayComplete(state.tracks[track].days[String(m.day)]),
+    (m) => m.kind !== "buffer" && !isDayComplete(state.tracks[track].days[String(m.day)], m.kind),
   );
   return found ? found.day : 101;
 }
@@ -133,7 +136,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const api = useMemo<ProgressApi>(() => {
-    const xp = totalXp(state.tracks.genai.days) + totalXp(state.tracks.interview.days);
+    const xp = totalXp(state.tracks.genai.days, "genai") + totalXp(state.tracks.interview.days, "interview");
     const { level, intoLevel } = levelFor(xp);
     // Both tracks share the same day structure (content 1–16, exam 17,
     // capstone 18–19, buffer 20 per phase), so the genai metas define
@@ -180,6 +183,23 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
               [t]: {
                 ...trackState,
                 days: { ...trackState.days, [String(day)]: { ...dp, lessonDone: true } },
+              },
+            },
+          };
+        }),
+      markCapstoneDone: (day: number) =>
+        update((prev) => {
+          const t = trackRef.current;
+          const dp = getDay(prev, t, day);
+          if (dp.capstoneDone) return prev;
+          const trackState = prev.tracks[t];
+          return {
+            ...prev,
+            tracks: {
+              ...prev.tracks,
+              [t]: {
+                ...trackState,
+                days: { ...trackState.days, [String(day)]: { ...dp, capstoneDone: true } },
               },
             },
           };

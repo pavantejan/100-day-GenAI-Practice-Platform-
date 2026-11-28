@@ -24,9 +24,9 @@ export function Dashboard() {
   const phases = trackPhases(track);
 
   const phaseProgress = phases.map((p) => {
-    const contentDays = days.filter((m) => m.phase === p.phase && m.kind === "content");
-    const done = contentDays.filter((m) => isDayComplete(progress.days[String(m.day)])).length;
-    return { ...p, done, total: contentDays.length };
+    const phaseDays = days.filter((m) => m.phase === p.phase && m.kind !== "buffer");
+    const done = phaseDays.filter((m) => isDayComplete(progress.days[String(m.day)], m.kind)).length;
+    return { ...p, done, total: phaseDays.length };
   });
 
   return (
@@ -47,7 +47,7 @@ export function Dashboard() {
         <StatCard label="Streak" value={`${streak} ${streak === 1 ? "day" : "days"}`} sub="Program days, Mon–Fri, either track" icon={Flame} />
         <StatCard label="Total XP" value={String(xp)} sub={`${intoLevel} of ${XP.levelSize} XP to level ${level + 1}`} icon={Zap} />
         <StatCard label="Level" value={String(level)} sub={`Level ${level + 1} at ${XP.levelSize * level} XP`} icon={Award} />
-        <StatCard label="Days complete" value={`${completedDays} / 200`} sub={`GenAI ${completedDaysByTrack.genai} · Interview ${completedDaysByTrack.interview}`} icon={CalendarCheck} />
+        <StatCard label="Days complete" value={`${completedDays} / 190`} sub={`GenAI ${completedDaysByTrack.genai} · Interview ${completedDaysByTrack.interview}`} icon={CalendarCheck} />
       </div>
 
       {nextMeta && (

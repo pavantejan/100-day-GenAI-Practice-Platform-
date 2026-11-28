@@ -1,4 +1,7 @@
 import type { DayProgress, ExerciseProgress, QuizProgress } from "../progress/types";
+import type { DayKind } from "../content/types";
+import type { TrackId } from "../content/tracks";
+import { TRACKS } from "../content/tracks";
 
 /**
  * Progression rules — plan-v3 §5, the canonical table.
@@ -40,9 +43,12 @@ export function quizXp(q: QuizProgress | undefined): number {
   return q.best === 5 ? XP.quiz + XP.quizPerfect : XP.quiz;
 }
 
-/** Total XP earned for one day. */
-export function dayXp(dp: DayProgress | undefined): number {
+/** Total XP earned for one day. Capstone days: 100 XP per day marked complete (100 x 2 days = 200 XP per capstone, plan-v3 §5), plus 10 XP for reading the build guide. */
+export function dayXp(dp: DayProgress | undefined, kind: DayKind = "content"): number {
   if (!dp) return 0;
+  if (kind === "capstone") {
+    return (dp.lessonDone ? XP.lesson : 0) + (dp.capstoneDone ? 100 : 0);
+  }
   return (
     (dp.lessonDone ? XP.lesson : 0) +
     exerciseXp(dp.challenge) +
@@ -51,16 +57,34 @@ export function dayXp(dp: DayProgress | undefined): number {
   );
 }
 
-export function totalXp(days: Record<string, DayProgress>): number {
-  return Object.values(days).reduce((sum, dp) => sum + dayXp(dp), 0);
+export function totalXp(days: Record<string, DayProgress>, track: TrackId): number {
+  return Object.entries(days).reduce((sum, [key, dp]) => {
+    const kind = TRACKS[track].days[Number(key) - 1]?.kind ?? "content";
+    return sum + dayXp(dp, kind);
+  }, 0);
 }
 
 export function levelFor(xp: number): { level: number; intoLevel: number } {
   return { level: Math.floor(xp / XP.levelSize) + 1, intoLevel: xp % XP.levelSize };
 }
 
-/** Day complete (content day): challenge tests pass AND bug hunt fixed AND quiz ≥ 4/5. */
-export function isDayComplete(dp: DayProgress | undefined): boolean {
+/**
+ * Day complete, by kind (plan-v3 §5 / outline §3b).
+ * Content day: challenge tests pass AND bug hunt fixed AND quiz ≥ 4/5.
+ * Exam day: quiz passed — 4/5 is 80%, the phase gate.
+ * Capstone day: learner marked the build complete (solo: no peer review).
+ * Buffer days never complete and never block.
+ */
+export function isDayComplete(dp: DayProgress | undefined, kind: DayKind = "content"): boolean {
   if (!dp) return false;
-  return Boolean(dp.challenge?.passed && dp.bugHunt?.passed && dp.quiz?.passed);
+  switch (kind) {
+    case "content":
+      return Boolean(dp.challenge?.passed && dp.bugHunt?.passed && dp.quiz?.passed);
+    case "exam":
+      return Boolean(dp.quiz?.passed);
+    case "capstone":
+      return Boolean(dp.capstoneDone);
+    case "buffer":
+      return false;
+  }
 }

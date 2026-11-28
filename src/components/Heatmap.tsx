@@ -24,7 +24,7 @@ export function Heatmap({ track }: { track: TrackId }) {
       >
         {metas.map((meta) => {
           const dp = days[String(meta.day)];
-          const complete = meta.kind === "content" && isDayComplete(dp);
+          const complete = meta.kind !== "buffer" && isDayComplete(dp, meta.kind);
           const isCurrent = meta.day === nextDay;
           const title = `Day ${meta.day}: ${meta.title}${
             complete ? " — complete" : isCurrent ? " — current day" : ""

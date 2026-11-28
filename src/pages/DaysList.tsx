@@ -50,7 +50,7 @@ export function DaysList() {
             <div className="overflow-hidden rounded-xl border border-line bg-card">
               {phaseDays.map((meta, i) => {
                 const dp = progress.days[String(meta.day)];
-                const complete = isDayComplete(dp);
+                const complete = isDayComplete(dp, meta.kind);
                 const isCurrent = meta.day === progress.nextDay;
                 const full = hasFullContent(track, meta.day);
                 return (
