@@ -1,0 +1,186 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens — unslop, graphite ramp with an amber accent.
+ * World: a night desk. Surfaces stay neutral; the accent is the lamp light.
+ * One ramp, three text roles, one accent, hairline borders, 4px grid.
+ */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-page: #141415;
+  --color-sidebar: #0f0f10;
+  --color-card: #19191b;
+  --color-raised: #232325;
+  --color-line: rgba(237, 237, 237, 0.08);
+  --color-ink: #ededed;
+  --color-ink2: #a1a1a6;
+  --color-ink3: #85858b;
+  --color-accent: #d9a441;
+  --color-accent-soft: rgba(217, 164, 65, 0.12);
+  --color-accent-ink: #1c1607;
+  --color-good: #4cc38a;
+  --color-bad: #e5484d;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  background-color: var(--color-page);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background-color: var(--color-accent-soft);
+  color: var(--color-ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Thin, quiet scrollbars that sit inside the ramp */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-raised) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background-color: var(--color-raised);
+  border-radius: 4px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* One entrance: a short fade and rise for the main content */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.rise-in {
+  animation: rise-in 320ms var(--ease-out) both;
+}
+
+/* Lesson prose — rendered from markdown, so the styles live here */
+.lesson h1,
+.lesson h2,
+.lesson h3 {
+  color: var(--color-ink);
+  font-weight: 500;
+  line-height: 1.3;
+}
+.lesson h1 {
+  font-size: 24px;
+  margin: 32px 0 12px;
+}
+.lesson h2 {
+  font-size: 18px;
+  margin: 28px 0 8px;
+}
+.lesson h3 {
+  font-size: 15px;
+  margin: 24px 0 8px;
+}
+.lesson h1:first-child,
+.lesson h2:first-child,
+.lesson h3:first-child {
+  margin-top: 0;
+}
+.lesson p {
+  color: var(--color-ink2);
+  margin: 0 0 12px;
+  line-height: 1.65;
+}
+.lesson p strong,
+.lesson li strong {
+  color: var(--color-ink);
+  font-weight: 500;
+}
+.lesson code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  background-color: var(--color-raised);
+  border: 1px solid var(--color-line);
+  border-radius: 4px;
+  padding: 2px 6px;
+  color: var(--color-ink);
+}
+.lesson pre {
+  background-color: var(--color-sidebar);
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  padding: 16px;
+  margin: 0 0 16px;
+  overflow-x: auto;
+}
+.lesson pre code {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  display: block;
+}
+.lesson ul,
+.lesson ol {
+  color: var(--color-ink2);
+  margin: 0 0 12px;
+  padding-left: 20px;
+  line-height: 1.65;
+}
+.lesson ul {
+  list-style-type: disc;
+}
+.lesson ol {
+  list-style-type: decimal;
+}
+.lesson li {
+  margin-bottom: 4px;
+}
+.lesson li::marker {
+  color: var(--color-ink3);
+}
+.lesson blockquote {
+  border-left: 2px solid var(--color-accent);
+  padding: 4px 0 4px 16px;
+  margin: 0 0 16px;
+  color: var(--color-ink2);
+}
+.lesson blockquote p {
+  margin: 0;
+}
+.lesson hr {
+  border: none;
+  border-top: 1px solid var(--color-line);
+  margin: 24px 0;
+}
+.lesson a {
+  color: var(--color-accent);
+  text-decoration: none;
+}
+.lesson a:hover {
+  text-decoration: underline;
+}
