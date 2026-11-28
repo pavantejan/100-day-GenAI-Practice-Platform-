@@ -14,9 +14,13 @@ npm run build    # production build into dist/
 npm run preview  # serve the production build locally
 ```
 
-Python runs in the browser via Pyodide, loaded from the jsDelivr CDN at
-runtime — it is never bundled. The first Run on a day loads it (about
-10–20 MB, cached after that).
+Python runs in the browser via Pyodide, loaded from a CDN at runtime —
+it is never bundled. The first Run on a day loads it (about 10–20 MB,
+cached after that). If one CDN fails (slow or flaky mobile data), the
+worker retries the next in order — jsDelivr, unpkg, then pyodide.org —
+and a failed load is recoverable: tapping Run tries again instead of
+needing a page reload. Runs that need numpy get a 60-second timeout
+(15 seconds otherwise) because numpy downloads on first use.
 
 ## Deploy to GitHub Pages
 

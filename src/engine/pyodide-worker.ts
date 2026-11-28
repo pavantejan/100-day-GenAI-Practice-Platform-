@@ -32,7 +32,13 @@ interface WorkerScope {
 }
 
 const PYODIDE_VERSION = "v0.26.4";
-const CDN = `https://cdn.jsdelivr.net/pyodide/${PYODIDE_VERSION}/full/`;
+// Tried in order: a slow or flaky connection (mobile data) can fail on one
+// CDN and succeed on the next. Never bundled — always loaded at runtime.
+const CDNS = [
+  `https://cdn.jsdelivr.net/pyodide/${PYODIDE_VERSION}/full/`,
+  `https://unpkg.com/pyodide@${PYODIDE_VERSION}/full/`,
+  `https://cdn.pyodide.org/${PYODIDE_VERSION}/full/`,
+];
 
 const ctx = self as unknown as WorkerScope;
 
@@ -41,8 +47,18 @@ let numpyLoaded = false;
 
 async function init(): Promise<void> {
   if (pyodide) return;
-  importScripts(`${CDN}pyodide.js`);
-  pyodide = await loadPyodide({ indexURL: CDN });
+  let lastError: unknown = null;
+  for (const base of CDNS) {
+    try {
+      importScripts(`${base}pyodide.js`);
+      pyodide = await loadPyodide({ indexURL: base });
+      return;
+    } catch (err) {
+      lastError = err;
+      pyodide = null;
+    }
+  }
+  throw lastError ?? new Error("Pyodide failed to load from every CDN.");
 }
 
 ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {

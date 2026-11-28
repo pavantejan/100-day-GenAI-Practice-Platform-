@@ -15,6 +15,9 @@ export interface RunResult {
 export type PyodideStatus = "idle" | "loading" | "ready" | "error";
 
 const TIMEOUT_MS = 15_000;
+// Runs that need numpy download it on first use (~10 MB), so they get
+// longer before the run is killed as a timeout.
+const NUMPY_TIMEOUT_MS = 60_000;
 
 type WorkerResponse =
   | { type: "ready" }
@@ -67,10 +70,14 @@ class PyodideRunner {
       return;
     }
     if (data.type === "init-error") {
+      console.warn("Pyodide init failed:", data.error);
+      this.worker = null;
       this.setState("error");
       const waiters = this.readyWaiters;
       this.readyWaiters = [];
-      waiters.forEach((w) => w.reject(new Error(data.error)));
+      waiters.forEach((w) =>
+        w.reject(new Error("Python failed to load. Tap Run to try again.")),
+      );
       return;
     }
     const run = this.pending.get(data.id);
@@ -81,10 +88,13 @@ class PyodideRunner {
   }
 
   private onWorkerError(): void {
+    this.worker = null;
     this.setState("error");
     const waiters = this.readyWaiters;
     this.readyWaiters = [];
-    waiters.forEach((w) => w.reject(new Error("The Python worker failed to start.")));
+    waiters.forEach((w) =>
+      w.reject(new Error("Python failed to load. Tap Run to try again.")),
+    );
     for (const [, run] of this.pending) {
       window.clearTimeout(run.timer);
       run.resolve({ output: [], error: "The Python worker failed.", timedOut: false });
@@ -95,9 +105,15 @@ class PyodideRunner {
   ensureReady(): Promise<void> {
     if (this.state === "ready") return Promise.resolve();
     if (this.state === "error") {
-      return Promise.reject(
-        new Error("Python failed to load. Check the connection and reload the page."),
-      );
+      // A failed load is recoverable: drop the dead worker and start over.
+      // On a flaky mobile connection the next attempt often succeeds.
+      try {
+        this.worker?.terminate();
+      } catch {
+        // already gone
+      }
+      this.worker = null;
+      this.setState("idle");
     }
     if (this.state === "loading") {
       return new Promise((resolve, reject) => {
@@ -120,6 +136,7 @@ class PyodideRunner {
     }
     const id = this.nextId;
     this.nextId += 1;
+    const timeoutMs = needsNumpy ? NUMPY_TIMEOUT_MS : TIMEOUT_MS;
     return new Promise((resolve) => {
       const timer = window.setTimeout(() => {
         this.pending.delete(id);
@@ -131,7 +148,7 @@ class PyodideRunner {
         this.worker = null;
         this.setState("idle");
         resolve({ output: [], error: null, timedOut: true });
-      }, TIMEOUT_MS);
+      }, timeoutMs);
       this.pending.set(id, { resolve, timer });
       worker.postMessage({ type: "run", id, code, needsNumpy });
     });

@@ -55,7 +55,7 @@ export function TryIt({ example }: { example: TryItExample }) {
       };
     }
     if (result.timedOut) {
-      setRunError("The run timed out after 15 seconds — check for an infinite loop.");
+      setRunError("The run timed out — check for an infinite loop, or tap Run to try again (big downloads can be slow on mobile data).");
       setOutput(result.output);
     } else if (result.error) {
       setRunError(result.error);
@@ -76,7 +76,7 @@ export function TryIt({ example }: { example: TryItExample }) {
         <span className="text-xs text-ink3">
           {status === "loading" && "Python loading…"}
           {status === "ready" && "Python ready"}
-          {status === "error" && "Python failed to load — check the connection and reload"}
+          {status === "error" && "Python failed to load — tap Run to try again"}
           {status === "idle" && "Python not started yet"}
         </span>
       </div>
