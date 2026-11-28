@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { useProgress } from "../progress/ProgressContext";
-import { TRACKS } from "../content/tracks";
+import { TRACKS, nextTrack } from "../content/tracks";
 import { trackDays } from "../content";
 import { dayXp, isDayComplete } from "../engine/rules";
 import { Card } from "../components/ui";
@@ -15,7 +15,7 @@ import { TrackSwitcher } from "../components/TrackSwitcher";
 export function Review() {
   const progress = useProgress();
   const track = progress.activeTrack;
-  const otherTrack = track === "genai" ? "interview" : "genai";
+  const otherTrack = nextTrack(track);
   const active = TRACKS[track];
   const other = TRACKS[otherTrack];
   const contentDays = trackDays(track).filter((m) => m.kind === "content");

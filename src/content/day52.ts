@@ -1,229 +1,276 @@
 import type { DayContent } from "./types";
 
 /**
- * Day 52 — Structured agents.
+ * Day 52 — Text-to-SQL agents.
  * Verified with scripts/verify-content.mjs (solution passes, buggy fails).
+ * SQL runs against in-memory stub tables — no database driver is used.
  */
 export const day52: DayContent = {
   day: 52,
   phase: 3,
   kind: "content",
-  title: "Structured agents",
-  concept: "An agent that only emits validated JSON actions",
+  title: "Text-to-SQL agents",
+  concept: "An agent that turns questions into safe, validated SQL",
   minutes: 80,
   sections: [
     {
-      heading: "Free text is a parsing problem",
-      text: `A ReAct agent writes "Action: search[Paris]" and your code parses it with string splits. That works until the model writes "Action: search (Paris)" or "I think I should search for Paris" or an action with a bracket inside the argument. Free text is a parsing problem you re-solve on every failure.
+      heading: "Questions become queries",
+      text: `A text-to-SQL agent turns "how many orders are there?" into \`SELECT COUNT(*) FROM orders\` and runs it. The hard part is not the translation — it is the trust. A model that writes SQL freely can write \`DROP TABLE orders\` just as easily as a SELECT, and it can read columns the user is not allowed to see. So the agent never runs raw model output. It generates, then validates, then executes — and the validator, not the model, decides what runs.
 
-A structured agent removes the problem: the model must reply with JSON, and only JSON, in a fixed shape — \`{"action": "search", "args": {"query": "Paris"}}\`. Your code does \`json.loads\`, validates the shape, and runs the action. No string splitting, no guessing where the argument starts.
-
-JSON mode (or a structured-output schema) makes the model produce that shape reliably, but the validator still matters: a model can return valid JSON with an unknown action, a missing argument, or an argument of the wrong type. Parse, then validate, then execute — the same order as Day 42, now applied to the model's whole reply.`,
+Generation starts with intent: "how many" means a count, "total revenue" means a sum, "list customers" means a column projection. The toy agent in this lesson maps intents to templates; a real one asks the model to fill the template. Either way, the output is a SQL string that has not yet earned the right to run.`,
       examples: [
         {
-          title: "One JSON action, parsed and read",
-          code: String.raw`import json
+          title: "Route the question to an intent",
+          code: String.raw`def intent(question):
+    q = question.lower()
+    if "how many" in q:
+        return "count"
+    if "total revenue" in q:
+        return "sum"
+    return "unknown"
 
-reply = '{"action": "search", "args": {"query": "Paris"}}'
-action = json.loads(reply)
-print(action["action"])
-print(action["args"]["query"])`,
-          expectedOutput: "search\nParis",
+
+print(intent("How many orders are there?"))
+print(intent("What is the total revenue?"))
+print(intent("Tell me a joke"))`,
+          expectedOutput: "count\nsum\nunknown",
         },
         {
-          title: "Bad JSON is a normal failure, not a crash",
-          code: String.raw`import json
+          title: "One intent, one template",
+          code: String.raw`TEMPLATES = {
+    "count": "SELECT COUNT(*) FROM orders",
+    "sum": "SELECT SUM(amount) FROM orders",
+}
 
-for reply in ['{"action": "search"}', 'not json at all']:
-    try:
-        print(json.loads(reply))
-    except ValueError:
-        print("invalid JSON, ask the model to retry")`,
-          expectedOutput: "{'action': 'search'}\ninvalid JSON, ask the model to retry",
-        },
-      ],
-    },
-    {
-      heading: "Validate the action, not just the JSON",
-      text: `Valid JSON is necessary and not sufficient. The action must also be one the agent is allowed to take, and its arguments must match the tool's schema. Three checks, in order:
-
-1. **It parses.** \`json.loads\` succeeds and returns a dict.
-2. **The action is known.** The \`action\` field names a tool in the allowlist — not any string the model invented.
-3. **The arguments are valid.** \`args\` is a dict, the required arguments are present, and their types match.
-
-When a check fails, the agent retries: the error goes back to the model as feedback ("that was not valid JSON — reply with a JSON object with action and args"), and the model tries again. A retry budget caps the attempts, exactly like every other loop in this phase. An agent that cannot produce a valid action in N tries stops with an error instead of guessing.`,
-      examples: [
-        {
-          title: "Validate action name and args",
-          code: String.raw`ALLOWED = ["search", "calculator"]
-
-
-def validate(action):
-    if action.get("action") not in ALLOWED:
-        raise ValueError("unknown action: " + str(action.get("action")))
-    if not isinstance(action.get("args"), dict):
-        raise ValueError("args must be an object")
-    return action
-
-
-print(validate({"action": "search", "args": {"query": "Paris"}}))
-try:
-    validate({"action": "delete_user", "args": {}})
-except ValueError as e:
-    print("rejected:", e)`,
-          expectedOutput: "{'action': 'search', 'args': {'query': 'Paris'}}\nrejected: unknown action: delete_user",
+print(TEMPLATES["count"])
+print(TEMPLATES["sum"])`,
+          expectedOutput: "SELECT COUNT(*) FROM orders\nSELECT SUM(amount) FROM orders",
         },
       ],
     },
     {
-      heading: "Why it matters in production",
-      text: `Structured output is what makes agents reliable enough to call real tools in production. A free-text action parser fails in ways that depend on the model's mood; a JSON validator fails in exactly three ways, each with a clear error and a retry path. Reliability is not about the model being perfect — it is about the failure modes being few and known.
+      heading: "Validate before you execute",
+      text: `The validator is an allowlist, not a blocklist. It checks four things, in order:
 
-It also makes the agent testable. Feed it canned JSON replies — valid, malformed, unknown action, wrong types — and check that each one is handled. You cannot write that test suite for a string-splitting parser without enumerating every way a model might write an action.
+1. **Only SELECT.** The query must start with SELECT. Anything else — DELETE, DROP, UPDATE — is rejected before it is even parsed.
+2. **No forbidden tokens.** No semicolons, no \`--\` comments, no DROP/DELETE/UPDATE/INSERT/ALTER anywhere in the string. A semicolon is how a second statement hides inside the first.
+3. **Known table.** The table after FROM must be in the schema the agent is allowed to read.
+4. **Known columns.** Every column in the SELECT list — and in the WHERE clause — must exist in that table. A column the schema does not have is either a hallucination or a leak attempt.
 
-> Why it matters in production: if the model's reply is a contract, validate the contract. JSON plus three checks turns "the model said something" into "the agent will do exactly this, or stop".`,
+A query that fails any check never reaches the database. The error goes back to the model as feedback ("unknown column: secret — the orders table has id and amount"), and the model tries again within a retry budget.`,
       examples: [
         {
-          title: "Retry after bad JSON, then succeed",
-          code: String.raw`replies = ['not json', '{"action": "search", "args": {"query": "Paris"}}']
-tries = 0
-for reply in replies:
-    tries += 1
-    try:
-        import json
-        action = json.loads(reply)
-        print("valid on try", tries, ":", action["action"])
-        break
-    except ValueError:
-        print("try", tries, "invalid JSON, retrying")`,
-          expectedOutput: "try 1 invalid JSON, retrying\nvalid on try 2 : search",
+          title: "Reject the dangerous, allow the safe",
+          code: String.raw`def validate(sql):
+    low = sql.strip().lower()
+    if not low.startswith("select"):
+        return "rejected: only SELECT allowed"
+    if ";" in low or "drop" in low:
+        return "rejected: forbidden token"
+    return "ok"
+
+
+print(validate("SELECT name FROM customers"))
+print(validate("SELECT name FROM customers; DROP TABLE customers"))
+print(validate("DELETE FROM orders"))`,
+          expectedOutput: "ok\nrejected: forbidden token\nrejected: only SELECT allowed",
+        },
+      ],
+    },
+    {
+      heading: "Execute against a stub, then show the answer",
+      text: `Execution happens against the smallest possible surface: a read-only connection, a per-user schema view, and a row limit. The agent in this lesson runs against in-memory tables — the same shape as a real database, with none of the risk. The result rows go back to the model, which writes the answer in plain language: "You have 2 orders over 100, totalling 200."
+
+Two production rules close the day. First, **parameters, not string concatenation**: a value from the user goes in as a parameter, never pasted into the SQL text — that is what stops "orders over 100 OR 1=1" from becoming a full-table dump. Second, **limit every query**: a missing LIMIT on a million-row table is a denial of service you wrote yourself.
+
+> Why it matters in production: a text-to-SQL agent is a database client that takes instructions from untrusted text. The validator and the parameterised execution are the whole security model — without them, the agent is a SQL injection vulnerability with a friendly interface.`,
+      examples: [
+        {
+          title: "Filter and total the stub rows",
+          code: String.raw`orders = [{"id": 1, "amount": 50}, {"id": 2, "amount": 150}]
+
+
+def over(rows, limit):
+    return [r for r in rows if r["amount"] > limit]
+
+
+print(over(orders, 100))
+print("total:", sum(r["amount"] for r in orders))`,
+          expectedOutput: "[{'id': 2, 'amount': 150}]\ntotal: 200",
         },
       ],
     },
   ],
   challenge: {
-    title: "Build an agent that only emits validated JSON actions",
-    prompt: `Implement \`parse_action\` and \`run_structured\` below. \`parse_action(text, allowed)\` parses the reply as JSON and validates it: it must be a dict, "action" must name an allowed tool, and "args" must be a dict. Raise \`ValueError\` with a clear message on any failure. \`run_structured(llm, allowed, max_retries)\` asks the model for an action, retries on validation failure (feeding the error back), and returns the validated action dict — or {"error": ...} when the retries run out.`,
-    starter: String.raw`import json
+    title: "Text-to-SQL agent: generate, validate, execute",
+    prompt: `Implement \`generate_sql\`, \`validate_sql\` and \`run_query\`. \`generate_sql(question)\` maps intents to SQL: "how many orders" -> COUNT, "total revenue"/"total sales" -> SUM(amount), "list customers" -> name and email, "orders over N" -> id and amount with WHERE amount > N; anything else raises ValueError. \`validate_sql(sql, schema)\` returns (True, "ok") or (False, reason): only SELECT, no forbidden tokens (drop, delete, update, insert, alter, ";", "--"), table after FROM in schema, and every SELECT and WHERE column in that table. \`run_query(sql, tables)\` validates against the tables' columns and executes SELECT, COUNT(*) and SUM(col), with an optional WHERE col > number or col = 'value'.`,
+    starter: String.raw`def generate_sql(question):
+    """Turn a plain question into a SQL string.
+    Raises ValueError for questions with no known intent."""
+    raise NotImplementedError("generate_sql is not implemented yet")
 
 
-def parse_action(text, allowed):
-    """Parse and validate a JSON action.
-    Returns {"action": str, "args": dict}. Raises ValueError on failure."""
-    raise NotImplementedError("parse_action is not implemented yet")
+def validate_sql(sql, schema):
+    """Validate a SQL string against schema (table -> columns).
+    Returns (True, "ok") or (False, reason)."""
+    raise NotImplementedError("validate_sql is not implemented yet")
 
 
-def run_structured(llm, allowed, max_retries=2):
-    """Ask the model for one JSON action, retrying on validation failure.
-    llm(feedback) -> reply string; feedback is "" on the first try.
-    Returns the validated action dict, or {"error": str}."""
-    raise NotImplementedError("run_structured is not implemented yet")
+def run_query(sql, tables):
+    """Validate and execute sql against in-memory tables
+    (table name -> list of row dicts). Returns a list of
+    row dicts; COUNT(*) returns [{"count": n}], SUM(col)
+    returns [{"total": x}]. Raises ValueError when invalid."""
+    raise NotImplementedError("run_query is not implemented yet")
 `,
-    solution: String.raw`import json
+    solution: String.raw`def generate_sql(question):
+    """Turn a plain question into a SQL string.
+    Raises ValueError for questions with no known intent."""
+    q = question.lower()
+    if "how many" in q and "order" in q:
+        return "SELECT COUNT(*) FROM orders"
+    if "total revenue" in q or "total sales" in q:
+        return "SELECT SUM(amount) FROM orders"
+    if "list" in q and "customer" in q:
+        return "SELECT name, email FROM customers"
+    if "orders over" in q:
+        amount = "".join(ch for ch in q if ch.isdigit())
+        return "SELECT id, amount FROM orders WHERE amount > " + amount
+    raise ValueError("cannot answer this question")
 
 
-def parse_action(text, allowed):
-    """Parse and validate a JSON action.
-    Returns {"action": str, "args": dict}. Raises ValueError on failure."""
+def validate_sql(sql, schema):
+    """Validate a SQL string against schema (table -> columns).
+    Returns (True, "ok") or (False, reason)."""
+    low = sql.strip().lower()
+    if not low.startswith("select"):
+        return False, "only SELECT queries are allowed"
+    for bad in ("drop", "delete", "update", "insert", "alter", ";", "--"):
+        if bad in low:
+            return False, "forbidden token: " + bad
+    parts = low.split("from", 1)
+    if len(parts) < 2:
+        return False, "missing FROM"
+    select_part = parts[0][len("select"):].strip()
+    rest = parts[1].strip()
+    table = rest.split()[0]
+    if table not in schema:
+        return False, "unknown table: " + table
+    cols = schema[table]
+    if select_part != "*":
+        for item in select_part.split(","):
+            item = item.strip()
+            if item.startswith("count(") or item.startswith("sum("):
+                inner = item[item.index("(") + 1:item.index(")")]
+                if inner != "*" and inner not in cols:
+                    return False, "unknown column: " + inner
+            elif item not in cols:
+                return False, "unknown column: " + item
+    if "where" in rest:
+        where = rest.split("where", 1)[1].strip()
+        wcol = where.split()[0]
+        if wcol not in cols:
+            return False, "unknown column: " + wcol
+    return True, "ok"
+
+
+def run_query(sql, tables):
+    """Validate and execute sql against in-memory tables
+    (table name -> list of row dicts). Returns a list of
+    row dicts; COUNT(*) returns [{"count": n}], SUM(col)
+    returns [{"total": x}]. Raises ValueError when invalid."""
+    schema = {}
+    for name, rows in tables.items():
+        schema[name] = list(rows[0].keys()) if rows else []
+    ok, reason = validate_sql(sql, schema)
+    if not ok:
+        raise ValueError(reason)
+    low = sql.strip().lower()
+    select_part = low.split("from", 1)[0][len("select"):].strip()
+    rest = low.split("from", 1)[1].strip()
+    table = rest.split()[0]
+    rows = tables[table]
+    if "where" in rest:
+        where = rest.split("where", 1)[1].strip()
+        if ">" in where:
+            col, val = [p.strip() for p in where.split(">")]
+            rows = [r for r in rows if r[col] > float(val)]
+        elif "=" in where:
+            col, val = [p.strip() for p in where.split("=", 1)]
+            val = val.strip("'\"")
+            rows = [r for r in rows if str(r[col]) == val]
+    if select_part.startswith("count("):
+        return [{"count": len(rows)}]
+    if select_part.startswith("sum("):
+        col = select_part[select_part.index("(") + 1:select_part.index(")")]
+        return [{"total": sum(r[col] for r in rows)}]
+    if select_part == "*":
+        return [dict(r) for r in rows]
+    cols = [c.strip() for c in select_part.split(",")]
+    return [{c: r[c] for c in cols} for r in rows]
+`,
+    tests: String.raw`SCHEMA = {
+    "orders": ["id", "amount"],
+    "customers": ["id", "name", "email"],
+}
+
+TABLES = {
+    "orders": [{"id": 1, "amount": 50}, {"id": 2, "amount": 150}],
+    "customers": [{"id": 1, "name": "Asha", "email": "a@example.com"}],
+}
+
+
+def test_generate_sql():
+    assert generate_sql("How many orders are there?") == "SELECT COUNT(*) FROM orders"
+    assert generate_sql("What is the total revenue?") == "SELECT SUM(amount) FROM orders"
+    assert generate_sql("List all customers") == "SELECT name, email FROM customers"
+    assert generate_sql("Show orders over 100") == "SELECT id, amount FROM orders WHERE amount > 100"
+
+
+def test_generate_sql_unknown():
     try:
-        action = json.loads(text)
+        generate_sql("Tell me a joke")
     except ValueError:
-        raise ValueError("reply is not valid JSON")
-    if not isinstance(action, dict):
-        raise ValueError("reply must be a JSON object")
-    if action.get("action") not in allowed:
-        raise ValueError("unknown action: " + str(action.get("action")))
-    if not isinstance(action.get("args"), dict):
-        raise ValueError("args must be an object")
-    return {"action": action["action"], "args": action["args"]}
-
-
-def run_structured(llm, allowed, max_retries=2):
-    """Ask the model for one JSON action, retrying on validation failure.
-    llm(feedback) -> reply string; feedback is "" on the first try.
-    Returns the validated action dict, or {"error": str}."""
-    feedback = ""
-    attempts = 0
-    while attempts <= max_retries:
-        attempts += 1
-        reply = llm(feedback)
-        try:
-            return parse_action(reply, allowed)
-        except ValueError as e:
-            feedback = str(e) + " Reply with a JSON object with action and args."
-    return {"error": "could not produce a valid action after " + str(attempts) + " attempts"}
-`,
-    tests: String.raw`def test_valid_action_parses():
-    result = parse_action('{"action": "search", "args": {"query": "Paris"}}', ["search", "calculator"])
-    assert result == {"action": "search", "args": {"query": "Paris"}}
-
-
-def test_invalid_json_raises():
-    try:
-        parse_action("not json", ["search"])
-    except ValueError as e:
-        assert "not valid JSON" in str(e)
         return
-    raise AssertionError("invalid JSON should raise ValueError")
+    raise AssertionError("an unknown question should raise ValueError")
 
 
-def test_unknown_action_raises():
+def test_validate_sql():
+    assert validate_sql("SELECT name FROM customers", SCHEMA) == (True, "ok")
+    ok, _ = validate_sql("SELECT id, amount FROM orders WHERE amount > 100", SCHEMA)
+    assert ok is True
+    ok, _ = validate_sql("DROP TABLE orders", SCHEMA)
+    assert ok is False
+    ok, _ = validate_sql("SELECT name FROM users", SCHEMA)
+    assert ok is False
+    ok, _ = validate_sql("SELECT secret FROM customers", SCHEMA)
+    assert ok is False
+    ok, _ = validate_sql("SELECT name FROM customers; DROP TABLE customers", SCHEMA)
+    assert ok is False
+
+
+def test_run_query():
+    assert run_query("SELECT COUNT(*) FROM orders", TABLES) == [{"count": 2}]
+    assert run_query("SELECT SUM(amount) FROM orders", TABLES) == [{"total": 200}]
+    assert run_query("SELECT id, amount FROM orders WHERE amount > 100", TABLES) == [{"id": 2, "amount": 150}]
+    assert run_query("SELECT name FROM customers", TABLES) == [{"name": "Asha"}]
+
+
+def test_run_query_rejects_invalid():
     try:
-        parse_action('{"action": "delete_user", "args": {}}', ["search"])
-    except ValueError as e:
-        assert "unknown action" in str(e)
+        run_query("DELETE FROM orders", TABLES)
+    except ValueError:
         return
-    raise AssertionError("unknown action should raise ValueError")
-
-
-def test_args_must_be_object():
-    try:
-        parse_action('{"action": "search", "args": "Paris"}', ["search"])
-    except ValueError as e:
-        assert "args must be an object" in str(e)
-        return
-    raise AssertionError("non-dict args should raise ValueError")
-
-
-def test_non_object_json_raises():
-    try:
-        parse_action('["search"]', ["search"])
-    except ValueError as e:
-        assert "JSON object" in str(e)
-        return
-    raise AssertionError("a JSON list should raise ValueError")
-
-
-def test_run_retries_then_succeeds():
-    replies = ['not json', '{"action": "search", "args": {"query": "Paris"}}']
-    state = {"i": 0}
-
-    def llm(feedback):
-        reply = replies[state["i"]]
-        state["i"] += 1
-        return reply
-
-    result = run_structured(llm, ["search"])
-    assert result == {"action": "search", "args": {"query": "Paris"}}
-
-
-def test_run_gives_up_after_retries():
-    def llm(feedback):
-        return "still not json"
-
-    result = run_structured(llm, ["search"], max_retries=2)
-    assert "error" in result
+    raise AssertionError("an invalid query should raise ValueError")
 
 
 def _run_tests():
     tests = [
-        ("valid action parses", test_valid_action_parses),
-        ("invalid JSON raises", test_invalid_json_raises),
-        ("unknown action raises", test_unknown_action_raises),
-        ("args must be an object", test_args_must_be_object),
-        ("non-object JSON raises", test_non_object_json_raises),
-        ("run retries then succeeds", test_run_retries_then_succeeds),
-        ("run gives up after retries", test_run_gives_up_after_retries),
+        ("generate maps intents to SQL", test_generate_sql),
+        ("unknown questions raise", test_generate_sql_unknown),
+        ("validate allows safe, rejects the rest", test_validate_sql),
+        ("run executes against stub tables", test_run_query),
+        ("run rejects invalid SQL", test_run_query_rejects_invalid),
     ]
     passed = 0
     for name, fn in tests:
@@ -239,80 +286,99 @@ def _run_tests():
 _run_tests()
 `,
     hints: [
-      "parse_action: json.loads first, then check the result is a dict, the action is in allowed, and args is a dict — each failure raises ValueError with a clear message.",
-      "run_structured loops attempts 0..max_retries: call llm(feedback), try to parse, and on ValueError set feedback to the error plus a retry instruction.",
-      "Minimal fix: in parse_action, validate in order — JSON, dict, known action, dict args. In run_structured, return the parsed action on success and an error dict after max_retries + 1 attempts.",
+      "generate_sql is keyword routing on the lowercased question: check the intents in order and raise ValueError when none matches.",
+      "validate_sql checks four things in order: starts with SELECT, no forbidden tokens, table in schema, every SELECT and WHERE column in that table.",
+      "Minimal fix: run_query builds the schema from the tables' row keys, validates first and raises on failure, then filters rows on WHERE and handles COUNT(*), SUM(col), * and column lists.",
     ],
   },
   bugHunt: {
-    title: "The validator that checks everything except the action",
-    prompt: `This structured agent accepts any action name the model invents — \`delete_everything\` sails through as long as the JSON parses and \`args\` is an object. The action-name check is missing entirely. The tests below pin down the behaviour. Only \`parse_action\` is wrong; the retry loop is fine.`,
-    starter: String.raw`import json
-
-
-def parse_action(text, allowed):
-    try:
-        action = json.loads(text)
-    except ValueError:
-        raise ValueError("reply is not valid JSON")
-    if not isinstance(action, dict):
-        raise ValueError("reply must be a JSON object")
-    if not isinstance(action.get("args"), dict):
-        raise ValueError("args must be an object")
-    return {"action": action.get("action"), "args": action["args"]}
+    title: "The validator that forgot the WHERE clause",
+    prompt: `A user asked for "orders where password = 'x'" and the agent ran it — the query reached the database even though the orders table has no password column. The validator checks the table and the SELECT columns, but something is missing. Only \`validate_sql\` is wrong.`,
+    starter: String.raw`def validate_sql(sql, schema):
+    low = sql.strip().lower()
+    if not low.startswith("select"):
+        return False, "only SELECT queries are allowed"
+    for bad in ("drop", "delete", "update", "insert", "alter", ";", "--"):
+        if bad in low:
+            return False, "forbidden token: " + bad
+    parts = low.split("from", 1)
+    if len(parts) < 2:
+        return False, "missing FROM"
+    select_part = parts[0][len("select"):].strip()
+    rest = parts[1].strip()
+    table = rest.split()[0]
+    if table not in schema:
+        return False, "unknown table: " + table
+    cols = schema[table]
+    if select_part != "*":
+        for item in select_part.split(","):
+            item = item.strip()
+            if item.startswith("count(") or item.startswith("sum("):
+                inner = item[item.index("(") + 1:item.index(")")]
+                if inner != "*" and inner not in cols:
+                    return False, "unknown column: " + inner
+            elif item not in cols:
+                return False, "unknown column: " + item
+    return True, "ok"
 `,
-    solution: String.raw`import json
-
-
-def parse_action(text, allowed):
-    try:
-        action = json.loads(text)
-    except ValueError:
-        raise ValueError("reply is not valid JSON")
-    if not isinstance(action, dict):
-        raise ValueError("reply must be a JSON object")
-    if action.get("action") not in allowed:
-        raise ValueError("unknown action: " + str(action.get("action")))
-    if not isinstance(action.get("args"), dict):
-        raise ValueError("args must be an object")
-    return {"action": action["action"], "args": action["args"]}
+    solution: String.raw`def validate_sql(sql, schema):
+    low = sql.strip().lower()
+    if not low.startswith("select"):
+        return False, "only SELECT queries are allowed"
+    for bad in ("drop", "delete", "update", "insert", "alter", ";", "--"):
+        if bad in low:
+            return False, "forbidden token: " + bad
+    parts = low.split("from", 1)
+    if len(parts) < 2:
+        return False, "missing FROM"
+    select_part = parts[0][len("select"):].strip()
+    rest = parts[1].strip()
+    table = rest.split()[0]
+    if table not in schema:
+        return False, "unknown table: " + table
+    cols = schema[table]
+    if select_part != "*":
+        for item in select_part.split(","):
+            item = item.strip()
+            if item.startswith("count(") or item.startswith("sum("):
+                inner = item[item.index("(") + 1:item.index(")")]
+                if inner != "*" and inner not in cols:
+                    return False, "unknown column: " + inner
+            elif item not in cols:
+                return False, "unknown column: " + item
+    if "where" in rest:
+        where = rest.split("where", 1)[1].strip()
+        wcol = where.split()[0]
+        if wcol not in cols:
+            return False, "unknown column: " + wcol
+    return True, "ok"
 `,
-    tests: String.raw`def test_unknown_action_rejected():
-    try:
-        parse_action('{"action": "delete_everything", "args": {}}', ["search", "calculator"])
-    except ValueError as e:
-        assert "unknown action" in str(e)
-        return
-    raise AssertionError("unknown action should raise ValueError")
+    tests: String.raw`SCHEMA = {
+    "orders": ["id", "amount"],
+    "customers": ["id", "name", "email"],
+}
 
 
-def test_known_action_still_passes():
-    result = parse_action('{"action": "search", "args": {"query": "Paris"}}', ["search", "calculator"])
-    assert result == {"action": "search", "args": {"query": "Paris"}}
+def test_where_column_is_validated():
+    ok, reason = validate_sql("SELECT id FROM orders WHERE password = 'x'", SCHEMA)
+    assert ok is False, f"unknown WHERE column was accepted: {reason}"
 
 
-def test_invalid_json_still_rejected():
-    try:
-        parse_action("not json", ["search"])
-    except ValueError:
-        return
-    raise AssertionError("invalid JSON should raise ValueError")
+def test_valid_where_still_passes():
+    ok, _ = validate_sql("SELECT id, amount FROM orders WHERE amount > 100", SCHEMA)
+    assert ok is True
 
 
-def test_bad_args_still_rejected():
-    try:
-        parse_action('{"action": "search", "args": "Paris"}', ["search"])
-    except ValueError:
-        return
-    raise AssertionError("non-dict args should raise ValueError")
+def test_unknown_select_column_still_rejected():
+    ok, _ = validate_sql("SELECT secret FROM customers", SCHEMA)
+    assert ok is False
 
 
 def _run_tests():
     tests = [
-        ("unknown action rejected", test_unknown_action_rejected),
-        ("known action still passes", test_known_action_still_passes),
-        ("invalid JSON still rejected", test_invalid_json_still_rejected),
-        ("bad args still rejected", test_bad_args_still_rejected),
+        ("WHERE column is validated", test_where_column_is_validated),
+        ("valid WHERE still passes", test_valid_where_still_passes),
+        ("unknown SELECT column still rejected", test_unknown_select_column_still_rejected),
     ]
     passed = 0
     for name, fn in tests:
@@ -328,66 +394,66 @@ def _run_tests():
 _run_tests()
 `,
     hints: [
-      "The validator checks the JSON, the dict shape, and the args — but what does it check about the action field itself?",
-      "The bug is a missing check: parse_action never compares action['action'] against the allowed list, so any name passes.",
-      "Minimal fix: after the dict check, add `if action.get('action') not in allowed: raise ValueError('unknown action: ' + str(action.get('action')))`.",
+      "The validator checks the table and the SELECT list. What other part of the query names a column?",
+      "The WHERE clause names a column too, and the buggy validator never looks at it — any name passes there.",
+      "Minimal fix: after the SELECT check, parse the WHERE clause and reject it when its first column is not in the table's columns.",
     ],
   },
   quiz: [
     {
-      question: "Why should an agent emit JSON actions instead of free text?",
+      question: "Why must a text-to-SQL agent validate before executing?",
       options: [
-        "JSON is shorter",
-        "JSON has one parse rule and a fixed shape, so the code validates it instead of guessing how the model phrased the action",
-        "Models prefer JSON",
-        "JSON is faster to generate",
+        "To make the SQL faster",
+        "Because a model that writes SQL freely can write DROP or read columns the user may not see — the validator decides what runs",
+        "To save tokens",
+        "Because databases require validation",
       ],
       answer: 1,
-      explain: "Free text needs string parsing that breaks on new phrasings; JSON parses one way and validates against a shape.",
+      explain: "The model is untrusted text. Validation is the security boundary between the model's words and the database.",
     },
     {
-      question: "What are the three validation checks for a JSON action?",
+      question: "What does the validator check first?",
       options: [
-        "Length, language, tone",
-        "It parses as JSON, the action is known, and args is a dict with valid types",
-        "It is short, it mentions a tool, it has no brackets",
-        "It came from the model, it is recent, it is complete",
+        "The column names",
+        "That the query starts with SELECT — anything else is rejected before parsing",
+        "The row count",
+        "The table size",
       ],
       answer: 1,
-      explain: "Parse, known action, valid args — in that order. Each failure has a clear error and a retry path.",
+      explain: "Only SELECT is allowed. DELETE, DROP and UPDATE never get parsed at all.",
     },
     {
-      question: "A reply is valid JSON with an unknown action name. What should happen?",
+      question: "Why is a semicolon forbidden in the generated SQL?",
       options: [
-        "Run it anyway — the JSON parsed",
-        "Reject it with 'unknown action' and let the model retry",
-        "Ignore the action and return the last answer",
-        "Add the action to the allowlist",
+        "It is hard to type",
+        "A semicolon lets a second statement hide inside the first — 'SELECT ...; DROP TABLE ...'",
+        "It slows the query down",
+        "Postgres does not allow semicolons",
       ],
       answer: 1,
-      explain: "Valid JSON is not sufficient. An unknown action is rejected, and the error goes back as retry feedback.",
+      explain: "Stacked statements are the classic injection shape: one safe-looking query carrying a destructive one after the semicolon.",
     },
     {
-      question: "What should run_structured do when the model cannot produce a valid action within the retry budget?",
+      question: "A user value should reach the database as what?",
       options: [
-        "Keep retrying forever",
-        "Return an error dict and stop, instead of guessing",
-        "Run the last invalid action anyway",
-        "Ask the user to type the JSON",
+        "Pasted into the SQL text",
+        "A parameter, never concatenated into the SQL string",
+        "A comment in the query",
+        "A separate query",
       ],
       answer: 1,
-      explain: "The retry budget is the safety exit. Past it, the agent reports the failure instead of acting on an unvalidated reply.",
+      explain: "Concatenation lets 'orders over 100 OR 1=1' become a full-table dump. Parameters keep values as data, not code.",
     },
     {
-      question: "A structured agent executes delete_everything although the allowlist is ['search', 'calculator']. What is the bug?",
+      question: "'SELECT id FROM orders WHERE password = x' passed validation although orders has no password column. What is the bug?",
       options: [
-        "The JSON parser is broken",
-        "The validator never checks the action name against the allowlist",
-        "The retry budget is too high",
-        "The args were not a dict",
+        "The table check is missing",
+        "The validator checks the SELECT columns but never the WHERE clause column",
+        "The query does not start with SELECT",
+        "The semicolon check is missing",
       ],
       answer: 1,
-      explain: "If the action-name check is missing, any name passes as long as the JSON parses — the allowlist is never enforced.",
+      explain: "Every part of the query that names a column must be checked — SELECT, WHERE, and any JOIN. A check that stops at SELECT leaves the WHERE clause open.",
     },
   ],
 };

@@ -4,8 +4,8 @@ import type { DayMeta } from "./types";
  * The interview track's 100-day index — every title and concept is from
  * the interview curriculum outline
  * (~/workspace/learning-platform/100-day-interview-coding-outline.md).
- * Days 1–10 have full content in interview/day01.ts … day10.ts;
- * days 11–100 are titles only until written.
+ * All 100 days have full content in interview/day01.ts … day99.ts
+ * (buffer days 20/40/60/80/100 have no file, by design).
  * kind: content days 1–16 per phase, exam day 17, capstone 18–19,
  * buffer day 20. Phase 5 ends with the final demo on day 100.
  */

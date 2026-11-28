@@ -50,15 +50,19 @@ export function Sidebar() {
           <div className="mt-3 h-[2px] overflow-hidden rounded-full bg-line">
             <div
               className="h-full bg-accent transition-all"
-              style={{ width: `${Math.min(100, (completedDays / 200) * 100)}%` }}
+              style={{ width: `${Math.min(100, (completedDays / 361) * 100)}%` }}
             />
           </div>
           <p className="mt-3 text-xs text-ink2">
-            {completedDays} of 200 days complete
+            {completedDays} of 361 days complete
             {streak > 0 ? ` · ${streak}-day streak` : ""}
           </p>
           <p className="mt-1 text-xs text-ink3">
             GenAI {completedDaysByTrack.genai}/100 · Interview {completedDaysByTrack.interview}/100
+          </p>
+          <p className="mt-1 text-xs text-ink3">
+            System Design {completedDaysByTrack.sysdesign}/100 · GenAI Interview{" "}
+            {completedDaysByTrack["genai-interview"]}/80
           </p>
         </div>
       </div>

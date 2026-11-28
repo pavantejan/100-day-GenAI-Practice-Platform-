@@ -10,15 +10,18 @@ export function Settings() {
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
 
+  const trackDays = (t: keyof typeof progress.state.tracks) =>
+    Object.keys(progress.state.tracks[t].days).length;
   const storedDays =
-    Object.keys(progress.state.tracks.genai.days).length +
-    Object.keys(progress.state.tracks.interview.days).length;
+    trackDays("genai") + trackDays("interview") + trackDays("sysdesign") + trackDays("genai-interview");
   const storedKb = Math.max(
     1,
     Math.round(JSON.stringify(progress.state).length / 1024),
   );
-  const genaiDays = Object.keys(progress.state.tracks.genai.days).length;
-  const interviewDays = Object.keys(progress.state.tracks.interview.days).length;
+  const genaiDays = trackDays("genai");
+  const interviewDays = trackDays("interview");
+  const sysdesignDays = trackDays("sysdesign");
+  const genaiInterviewDays = trackDays("genai-interview");
 
   const handleImportFile = async (file: File) => {
     const text = await file.text();
@@ -27,10 +30,12 @@ export function Settings() {
       progress.replaceAll(result.state);
       const days =
         Object.keys(result.state.tracks.genai.days).length +
-        Object.keys(result.state.tracks.interview.days).length;
+        Object.keys(result.state.tracks.interview.days).length +
+        Object.keys(result.state.tracks.sysdesign.days).length +
+        Object.keys(result.state.tracks["genai-interview"].days).length;
       setMessage({
         kind: "ok",
-        text: `Imported progress — ${days} ${days === 1 ? "day" : "days"} recorded across both tracks, ${result.state.startedAt.slice(0, 10)} start date.`,
+        text: `Imported progress — ${days} ${days === 1 ? "day" : "days"} recorded across all four tracks, ${result.state.startedAt.slice(0, 10)} start date.`,
       });
     } else {
       setMessage({ kind: "error", text: result.error });
@@ -51,7 +56,8 @@ export function Settings() {
         <p className="mt-1 text-sm text-ink2">
           Stored locally in this browser ({storedKb} KB, {storedDays}{" "}
           {storedDays === 1 ? "day" : "days"} with progress — GenAI {genaiDays}, Interview{" "}
-          {interviewDays}). Export downloads a dated JSON file covering both tracks;
+          {interviewDays}, System Design {sysdesignDays}, GenAI Interview {genaiInterviewDays}).
+          Export downloads a dated JSON file covering all four tracks;
           import restores from one. Progress is per browser and per device —
           export to move it.
         </p>
@@ -100,7 +106,7 @@ export function Settings() {
           <li>Lesson 10 XP · challenge 20 XP (+10 first try) · bug hunt 20 XP (+10 first try) · quiz 10 XP (+5 for 5/5).</li>
           <li>Hints cost 5, then 10, then 15 XP from that exercise. Viewing a solution is 0 XP for that exercise.</li>
           <li>A day is complete when the challenge passes, the bug hunt is fixed and the quiz is 4/5 or better.</li>
-          <li>XP and level are shared across both tracks. Streaks count program days, Monday to Friday — a day counts when it is complete in either track. Buffer days count automatically; weekends never break a streak.</li>
+          <li>XP and level are shared across all four tracks. Streaks count program days, Monday to Friday — a day counts when it is complete in any track. Buffer days count automatically; weekends never break a streak.</li>
           <li>Level up every 500 XP.</li>
         </ul>
       </Card>

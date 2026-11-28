@@ -1,41 +1,34 @@
 import type { DayContent } from "./types";
 
+/**
+ * Day 88 — Postgres and pgvector: hybrid search in one database.
+ * Verified with scripts/verify-content.mjs (solution passes, buggy fails).
+ * SQL and vectors are simulated in pure Python — no psycopg or pgvector
+ * import anywhere. The schema concepts from the old day 88 live here.
+ */
 export const day88: DayContent = {
   day: 88,
   phase: 5,
   kind: "content",
-  title: "Database design for GenAI apps",
-  concept: "Schema for conversations, vectors and evals",
+  title: "Postgres and pgvector: hybrid search in one database",
+  concept: "Schema for conversations, vectors and evals, hybrid search in Postgres",
   minutes: 80,
   sections: [
     {
-      heading: "Four tables carry the whole app",
-      text: `A GenAI app is four tables. Conversations: one row per chat, owned by one user. Messages: every turn, linked to its conversation. Vectors: one embedding per document chunk, with the owning user id on the row. Evals: every scored answer, with the question, the score and the model that produced it. If you can draw these four tables and their links, you can build the app; everything else is API surface on top.`,
+      heading: "One database for conversations, vectors and evals",
+      text: `A GenAI app is four tables in one Postgres database. Conversations: one row per chat, owned by one user. Messages: every turn, linked to its conversation. Chunks: one embedding per document chunk, stored in a pgvector \`vector\` column with the owning user id on the row. Evals: every scored answer, with the question, the score and the model that produced it. If you can draw these four tables and their links, you can build the app; everything else is API surface on top.
+
+pgvector adds the vector column to ordinary Postgres: \`embedding vector(384)\` stores the embedding, and the \`<->\` operator finds nearest neighbours by cosine distance. No second database, no sync job between Postgres and a vector store — the vectors live next to the rows they describe, in the same transaction.
+
+Constraints belong in the database, not just the code: a message must reference an existing conversation, a vector must have exactly the model's dimension, an eval score must be between 0 and 1. Application code can be bypassed by a migration, a script or a second service; the database constraint cannot.`,
       examples: [
         {
-          title: "Conversations and messages",
-          code: String.raw`conversations = {}
-messages = []
-
-def new_conversation(user_id, conv_id):
-    conversations[conv_id] = {"user_id": user_id}
-
-def add_message(conv_id, role, text):
-    if conv_id not in conversations:
-        raise ValueError("unknown conversation")
-    messages.append({"conv_id": conv_id, "role": role, "text": text})
-
-new_conversation("u1", "c1")
-add_message("c1", "user", "hello")
-print(messages)`,
-          expectedOutput: "[{'conv_id': 'c1', 'role': 'user', 'text': 'hello'}]",
+          title: "The chunks table, as DDL",
+          code: String.raw`DDL = "CREATE TABLE chunks (id TEXT PRIMARY KEY, embedding vector(3));"
+print(DDL)
+print("vector dim:", 3)`,
+          expectedOutput: "CREATE TABLE chunks (id TEXT PRIMARY KEY, embedding vector(3));\nvector dim: 3",
         },
-      ],
-    },
-    {
-      heading: "Constraints belong in the database, not just the code",
-      text: `A foreign key that the application forgets to check is a bug waiting for a bad deploy. Enforce the rules where the data lives: a message must reference an existing conversation, a vector must have exactly the model's dimension, an eval score must be between 0 and 1. Application code can be bypassed by a migration, a script or a second service; the database constraint cannot. When a rule matters, write it twice — once in code for a good error message, once in the schema for a guarantee.`,
-      examples: [
         {
           title: "Vectors must match the model dimension",
           code: String.raw`def check_vector(vec, dim=3):
@@ -53,8 +46,46 @@ except ValueError as e:
       ],
     },
     {
+      heading: "Hybrid search: keywords plus vectors, fused with RRF",
+      text: `Keyword search finds exact terms ("refund policy"); vector search finds meaning ("returns" when the query says "send it back"). Hybrid search runs both and fuses the two rankings with reciprocal rank fusion (RRF): each document scores \`1 / (60 + rank)\` in each ranking, and the scores add up. A document ranked 1st in one list and 2nd in the other beats a document ranked 1st in one list and 50th in the other — RRF rewards agreement across both signals.
+
+In Postgres that is one query: a keyword rank from \`ts_rank\` plus a vector rank from the pgvector distance, fused in SQL. In this lesson the same fusion runs in pure Python over the stub tables, so the ranking logic is visible and testable. The shape is identical — two rankings in, one fused list out.`,
+      examples: [
+        {
+          title: "Cosine similarity, by hand",
+          code: String.raw`import math
+
+
+def cosine(a, b):
+    dot = sum(x * y for x, y in zip(a, b))
+    na = math.sqrt(sum(x * x for x in a))
+    nb = math.sqrt(sum(y * y for y in b))
+    return round(dot / (na * nb), 4)
+
+
+print(cosine([1.0, 0.0], [1.0, 0.0]))
+print(cosine([1.0, 0.0], [0.0, 1.0]))
+print(cosine([1.0, 1.0], [1.0, 0.0]))`,
+          expectedOutput: "1.0\n0.0\n0.7071",
+        },
+        {
+          title: "RRF: rank 1 is worth more than rank 2",
+          code: String.raw`def rrf(rank, k=60):
+    return round(1.0 / (k + rank), 4)
+
+
+print("rank 1:", rrf(1))
+print("rank 2:", rrf(2))
+print("rank 1 + rank 2:", round(rrf(1) + rrf(2), 4))`,
+          expectedOutput: "rank 1: 0.0164\nrank 2: 0.0161\nrank 1 + rank 2: 0.0325",
+        },
+      ],
+    },
+    {
       heading: "Evals are data, so store them like data",
-      text: `Every eval run should land in the evals table with its question, score, model and timestamp. That turns 'did the new prompt help?' from an argument into a query: average score by model, by week, by question set. Without the table, each eval is a one-off spreadsheet that nobody can compare with the last one. The evals table is the memory of the system — it is what lets a CI gate (Day 90) block a deploy on a regression it can actually measure.`,
+      text: `Every eval run should land in the evals table with its question, score, model and timestamp. That turns "did the new prompt help?" from an argument into a query: average score by model, by week, by question set. Without the table, each eval is a one-off spreadsheet that nobody can compare with the last one. The evals table is the memory of the system — it is what lets a CI gate (Day 90) block a deploy on a regression it can actually measure.
+
+> Why it matters in production: one database means one backup, one transaction and one place where the rules are enforced. pgvector removes the second system that used to drift out of sync with Postgres — and hybrid search in that one database is the retrieval that powers the whole app.`,
       examples: [
         {
           title: "Eval scores accumulate into an average",
@@ -73,12 +104,23 @@ print("avg score:", round(avg, 2))`,
     },
   ],
   challenge: {
-    title: "Schema for conversations, vectors and evals",
-    prompt: `Implement GenAIDB: new_conversation stores the owner; add_message raises ValueError for an unknown conversation; add_vector raises ValueError unless len(vec) == DIM (3); record_eval raises ValueError unless 0 <= score <= 1; messages_for returns only that conversation's messages.`,
-    starter: String.raw`class GenAIDB:
-    """Tiny in-memory schema for a GenAI app.
+    title: "Postgres + pgvector: schema and hybrid search",
+    prompt: `Implement GenAIDB. \`new_conversation\` stores the owner; \`add_message\` raises ValueError for an unknown conversation; \`add_vector(doc_id, user_id, vec, text)\` raises ValueError unless len(vec) == DIM (3) and stores the text for keyword search; \`record_eval\` raises ValueError unless 0 <= score <= 1; \`messages_for\` returns only that conversation's messages; \`avg_eval\` returns the mean eval score (0.0 when empty); \`hybrid_search(query, query_vec, top_k=3)\` ranks chunks by keyword overlap and by cosine similarity, fuses both rankings with RRF (k=60), and returns the top_k doc ids.`,
+    starter: String.raw`import math
+
+
+def cosine(a, b):
+    """Cosine similarity between two vectors."""
+    dot = sum(x * y for x, y in zip(a, b))
+    na = math.sqrt(sum(x * x for x in a))
+    nb = math.sqrt(sum(y * y for y in b))
+    return dot / (na * nb)
+
+
+class GenAIDB:
+    """Tiny in-memory Postgres + pgvector stand-in.
     Tables: conversations (id -> user_id), messages (conv_id,
-    role, text), vectors (doc_id, user_id, dims), evals.
+    role, text), vectors (doc_id, user_id, dims, text), evals.
     Every insert enforces its rules: messages need an existing
     conversation; vectors need the right dimension; eval scores
     must be between 0 and 1."""
@@ -97,7 +139,7 @@ print("avg score:", round(avg, 2))`,
     def add_message(self, conv_id, role, text):
         raise NotImplementedError("add_message is not implemented yet")
 
-    def add_vector(self, doc_id, user_id, vec):
+    def add_vector(self, doc_id, user_id, vec, text=""):
         raise NotImplementedError("add_vector is not implemented yet")
 
     def record_eval(self, question, score, model):
@@ -105,11 +147,28 @@ print("avg score:", round(avg, 2))`,
 
     def messages_for(self, conv_id):
         raise NotImplementedError("messages_for is not implemented yet")
+
+    def avg_eval(self):
+        raise NotImplementedError("avg_eval is not implemented yet")
+
+    def hybrid_search(self, query, query_vec, top_k=3):
+        raise NotImplementedError("hybrid_search is not implemented yet")
 `,
-    solution: String.raw`class GenAIDB:
-    """Tiny in-memory schema for a GenAI app.
+    solution: String.raw`import math
+
+
+def cosine(a, b):
+    """Cosine similarity between two vectors."""
+    dot = sum(x * y for x, y in zip(a, b))
+    na = math.sqrt(sum(x * x for x in a))
+    nb = math.sqrt(sum(y * y for y in b))
+    return dot / (na * nb)
+
+
+class GenAIDB:
+    """Tiny in-memory Postgres + pgvector stand-in.
     Tables: conversations (id -> user_id), messages (conv_id,
-    role, text), vectors (doc_id, user_id, dims), evals.
+    role, text), vectors (doc_id, user_id, dims, text), evals.
     Every insert enforces its rules: messages need an existing
     conversation; vectors need the right dimension; eval scores
     must be between 0 and 1."""
@@ -130,10 +189,10 @@ print("avg score:", round(avg, 2))`,
             raise ValueError("unknown conversation")
         self.messages.append({"conv_id": conv_id, "role": role, "text": text})
 
-    def add_vector(self, doc_id, user_id, vec):
+    def add_vector(self, doc_id, user_id, vec, text=""):
         if len(vec) != self.DIM:
             raise ValueError(f"expected {self.DIM} dims, got {len(vec)}")
-        self.vectors[doc_id] = {"user_id": user_id, "vec": list(vec)}
+        self.vectors[doc_id] = {"user_id": user_id, "vec": list(vec), "text": text}
 
     def record_eval(self, question, score, model):
         if not 0 <= score <= 1:
@@ -142,8 +201,42 @@ print("avg score:", round(avg, 2))`,
 
     def messages_for(self, conv_id):
         return [m for m in self.messages if m["conv_id"] == conv_id]
+
+    def avg_eval(self):
+        if not self.evals:
+            return 0.0
+        return sum(e["score"] for e in self.evals) / len(self.evals)
+
+    def hybrid_search(self, query, query_vec, top_k=3):
+        if len(query_vec) != self.DIM:
+            raise ValueError(f"expected {self.DIM} dims, got {len(query_vec)}")
+        qwords = set(query.lower().split())
+        kw = []
+        vec = []
+        for doc_id, row in self.vectors.items():
+            kscore = len(qwords & set(row["text"].lower().split()))
+            kw.append((kscore, doc_id))
+            vec.append((cosine(query_vec, row["vec"]), doc_id))
+        kw.sort(key=lambda s: (-s[0], s[1]))
+        vec.sort(key=lambda s: (-s[0], s[1]))
+        fused = {}
+        for rank, (_, doc_id) in enumerate(kw, start=1):
+            fused[doc_id] = fused.get(doc_id, 0.0) + 1.0 / (60 + rank)
+        for rank, (_, doc_id) in enumerate(vec, start=1):
+            fused[doc_id] = fused.get(doc_id, 0.0) + 1.0 / (60 + rank)
+        ranked = sorted(fused.items(), key=lambda kv: (-kv[1], kv[0]))
+        return [doc_id for doc_id, _ in ranked[:top_k]]
 `,
-    tests: String.raw`def test_message_needs_conversation():
+    tests: String.raw`def make_db():
+    db = GenAIDB()
+    db.new_conversation("u1", "c1")
+    db.add_vector("d1", "u1", [0.0, 1.0, 0.0], "refund within thirty days")
+    db.add_vector("d2", "u1", [0.0, 0.0, 1.0], "shipping takes five days")
+    db.add_vector("d3", "u1", [1.0, 0.0, 0.0], "refund policy covers all orders")
+    return db
+
+
+def test_message_needs_conversation():
     db = GenAIDB()
     db.new_conversation("u1", "c1")
     db.add_message("c1", "user", "hi")
@@ -158,7 +251,7 @@ print("avg score:", round(avg, 2))`,
 
 def test_vector_dimension_enforced():
     db = GenAIDB()
-    db.add_vector("d1", "u1", [0.1, 0.2, 0.3])
+    db.add_vector("d1", "u1", [0.1, 0.2, 0.3], "hello")
     try:
         db.add_vector("d2", "u1", [0.1, 0.2])
     except ValueError:
@@ -167,37 +260,48 @@ def test_vector_dimension_enforced():
         raise AssertionError("wrong-dimension vector was accepted")
 
 
-def test_eval_score_range():
+def test_eval_score_range_and_avg():
     db = GenAIDB()
+    assert db.avg_eval() == 0.0
     db.record_eval("q1", 0.9, "cheap")
+    db.record_eval("q2", 0.4, "cheap")
+    assert abs(db.avg_eval() - 0.65) < 1e-9
     try:
-        db.record_eval("q2", 1.5, "cheap")
+        db.record_eval("q3", 1.5, "cheap")
     except ValueError:
         pass
     else:
         raise AssertionError("score above 1 was accepted")
+
+
+def test_hybrid_search_fuses_both_signals():
+    db = make_db()
+    assert db.hybrid_search("refund policy", [1.0, 0.0, 0.0], top_k=2) == ["d3", "d1"]
+    assert db.hybrid_search("refund policy", [1.0, 0.0, 0.0], top_k=1) == ["d3"]
+
+
+def test_hybrid_search_vector_only():
+    db = make_db()
+    assert db.hybrid_search("warranty", [0.0, 1.0, 0.0], top_k=1) == ["d1"]
+
+
+def test_hybrid_search_rejects_bad_dimension():
+    db = make_db()
     try:
-        db.record_eval("q3", -0.1, "cheap")
+        db.hybrid_search("refund", [1.0, 0.0])
     except ValueError:
-        pass
-    else:
-        raise AssertionError("negative score was accepted")
+        return
+    raise AssertionError("wrong-dimension query vector was accepted")
 
-
-def test_messages_scoped_to_conversation():
-    db = GenAIDB()
-    db.new_conversation("u1", "c1")
-    db.new_conversation("u1", "c2")
-    db.add_message("c1", "user", "one")
-    db.add_message("c2", "user", "two")
-    assert [m["text"] for m in db.messages_for("c1")] == ["one"]
 
 def _run_tests():
     tests = [
         ("message needs a conversation", test_message_needs_conversation),
         ("vector dimension enforced", test_vector_dimension_enforced),
-        ("eval score range enforced", test_eval_score_range),
-        ("messages scoped to conversation", test_messages_scoped_to_conversation),
+        ("eval score range and average", test_eval_score_range_and_avg),
+        ("hybrid search fuses both signals", test_hybrid_search_fuses_both_signals),
+        ("hybrid search works on vector alone", test_hybrid_search_vector_only),
+        ("hybrid search rejects a bad dimension", test_hybrid_search_rejects_bad_dimension),
     ]
     passed = 0
     for name, fn in tests:
@@ -213,98 +317,118 @@ def _run_tests():
 _run_tests()
 `,
     hints: [
-      "Each method is a guard plus an append \u2014 check first, store second.",
-      "The vector check is len(vec) != self.DIM; the score check is not 0 <= score <= 1.",
-      "Minimal fix: add_message checks conv_id in self.conversations; add_vector checks the dimension; record_eval checks the score range.",
+      "hybrid_search builds two rankings — keyword overlap and cosine similarity — then fuses them with RRF: each document adds 1/(60 + rank) from each ranking.",
+      "Both rankings sort best first, ties by doc id. The fused list sorts by fused score descending, doc id ascending.",
+      "Minimal fix: add_message checks the conversation exists; add_vector checks len(vec) == DIM; record_eval checks 0 <= score <= 1; hybrid_search fuses the two sorted rankings with RRF.",
     ],
   },
   bugHunt: {
-    title: "Orphan messages in the database",
-    prompt: `Support found messages that belong to no conversation — users see other people's half-finished chats in their history. The schema has a conversations table, but orphan rows keep appearing. Find the bug.`,
-    starter: String.raw`class GenAIDB:
+    title: "The hybrid search that ranked vectors backwards",
+    prompt: `Hybrid search returns the least similar documents first: a query about refunds returns the shipping document at the top. Keyword ranking is fine — the vector ranking is the suspect. Only \`hybrid_search\` is wrong.`,
+    starter: String.raw`import math
+
+
+def cosine(a, b):
+    dot = sum(x * y for x, y in zip(a, b))
+    na = math.sqrt(sum(x * x for x in a))
+    nb = math.sqrt(sum(y * y for y in b))
+    return dot / (na * nb)
+
+
+class GenAIDB:
     DIM = 3
 
     def __init__(self):
-        self.conversations = {}
-        self.messages = []
         self.vectors = {}
-        self.evals = []
 
-    def new_conversation(self, user_id, conv_id):
-        self.conversations[conv_id] = {"user_id": user_id}
-
-    def add_message(self, conv_id, role, text):
-        self.messages.append({"conv_id": conv_id, "role": role, "text": text})
-
-    def add_vector(self, doc_id, user_id, vec):
+    def add_vector(self, doc_id, user_id, vec, text=""):
         if len(vec) != self.DIM:
             raise ValueError(f"expected {self.DIM} dims, got {len(vec)}")
-        self.vectors[doc_id] = {"user_id": user_id, "vec": list(vec)}
+        self.vectors[doc_id] = {"user_id": user_id, "vec": list(vec), "text": text}
 
-    def record_eval(self, question, score, model):
-        if not 0 <= score <= 1:
-            raise ValueError("score must be between 0 and 1")
-        self.evals.append({"question": question, "score": score, "model": model})
-
-    def messages_for(self, conv_id):
-        return [m for m in self.messages if m["conv_id"] == conv_id]
+    def hybrid_search(self, query, query_vec, top_k=3):
+        if len(query_vec) != self.DIM:
+            raise ValueError(f"expected {self.DIM} dims, got {len(query_vec)}")
+        qwords = set(query.lower().split())
+        kw = []
+        vec = []
+        for doc_id, row in self.vectors.items():
+            kscore = len(qwords & set(row["text"].lower().split()))
+            kw.append((kscore, doc_id))
+            vec.append((cosine(query_vec, row["vec"]), doc_id))
+        kw.sort(key=lambda s: (-s[0], s[1]))
+        vec.sort(key=lambda s: (s[0], s[1]))
+        fused = {}
+        for rank, (_, doc_id) in enumerate(kw, start=1):
+            fused[doc_id] = fused.get(doc_id, 0.0) + 1.0 / (60 + rank)
+        for rank, (_, doc_id) in enumerate(vec, start=1):
+            fused[doc_id] = fused.get(doc_id, 0.0) + 1.0 / (60 + rank)
+        ranked = sorted(fused.items(), key=lambda kv: (-kv[1], kv[0]))
+        return [doc_id for doc_id, _ in ranked[:top_k]]
 `,
-    solution: String.raw`class GenAIDB:
-    """Tiny in-memory schema for a GenAI app.
-    Tables: conversations (id -> user_id), messages (conv_id,
-    role, text), vectors (doc_id, user_id, dims), evals.
-    Every insert enforces its rules: messages need an existing
-    conversation; vectors need the right dimension; eval scores
-    must be between 0 and 1."""
+    solution: String.raw`import math
 
+
+def cosine(a, b):
+    dot = sum(x * y for x, y in zip(a, b))
+    na = math.sqrt(sum(x * x for x in a))
+    nb = math.sqrt(sum(y * y for y in b))
+    return dot / (na * nb)
+
+
+class GenAIDB:
     DIM = 3
 
     def __init__(self):
-        self.conversations = {}
-        self.messages = []
         self.vectors = {}
-        self.evals = []
 
-    def new_conversation(self, user_id, conv_id):
-        self.conversations[conv_id] = {"user_id": user_id}
-
-    def add_message(self, conv_id, role, text):
-        if conv_id not in self.conversations:
-            raise ValueError("unknown conversation")
-        self.messages.append({"conv_id": conv_id, "role": role, "text": text})
-
-    def add_vector(self, doc_id, user_id, vec):
+    def add_vector(self, doc_id, user_id, vec, text=""):
         if len(vec) != self.DIM:
             raise ValueError(f"expected {self.DIM} dims, got {len(vec)}")
-        self.vectors[doc_id] = {"user_id": user_id, "vec": list(vec)}
+        self.vectors[doc_id] = {"user_id": user_id, "vec": list(vec), "text": text}
 
-    def record_eval(self, question, score, model):
-        if not 0 <= score <= 1:
-            raise ValueError("score must be between 0 and 1")
-        self.evals.append({"question": question, "score": score, "model": model})
-
-    def messages_for(self, conv_id):
-        return [m for m in self.messages if m["conv_id"] == conv_id]
+    def hybrid_search(self, query, query_vec, top_k=3):
+        if len(query_vec) != self.DIM:
+            raise ValueError(f"expected {self.DIM} dims, got {len(query_vec)}")
+        qwords = set(query.lower().split())
+        kw = []
+        vec = []
+        for doc_id, row in self.vectors.items():
+            kscore = len(qwords & set(row["text"].lower().split()))
+            kw.append((kscore, doc_id))
+            vec.append((cosine(query_vec, row["vec"]), doc_id))
+        kw.sort(key=lambda s: (-s[0], s[1]))
+        vec.sort(key=lambda s: (-s[0], s[1]))
+        fused = {}
+        for rank, (_, doc_id) in enumerate(kw, start=1):
+            fused[doc_id] = fused.get(doc_id, 0.0) + 1.0 / (60 + rank)
+        for rank, (_, doc_id) in enumerate(vec, start=1):
+            fused[doc_id] = fused.get(doc_id, 0.0) + 1.0 / (60 + rank)
+        ranked = sorted(fused.items(), key=lambda kv: (-kv[1], kv[0]))
+        return [doc_id for doc_id, _ in ranked[:top_k]]
 `,
-    tests: String.raw`def test_orphan_message_rejected():
+    tests: String.raw`def make_db():
     db = GenAIDB()
-    try:
-        db.add_message("ghost", "user", "hi")
-    except ValueError:
-        return
-    raise AssertionError("message for a missing conversation was accepted")
+    db.add_vector("d1", "u1", [0.0, 1.0, 0.0], "refund within thirty days")
+    db.add_vector("d2", "u1", [0.0, 0.0, 1.0], "shipping takes five days")
+    db.add_vector("d3", "u1", [1.0, 0.0, 0.0], "refund policy covers all orders")
+    return db
 
 
-def test_valid_message_still_works():
-    db = GenAIDB()
-    db.new_conversation("u1", "c1")
-    db.add_message("c1", "user", "hi")
-    assert len(db.messages_for("c1")) == 1
+def test_most_similar_first():
+    db = make_db()
+    assert db.hybrid_search("refund policy", [1.0, 0.0, 0.0], top_k=1) == ["d3"]
+
+
+def test_vector_only_query():
+    db = make_db()
+    assert db.hybrid_search("warranty", [0.0, 1.0, 0.0], top_k=1) == ["d1"]
+
 
 def _run_tests():
     tests = [
-        ("orphan message rejected", test_orphan_message_rejected),
-        ("valid message still works", test_valid_message_still_works),
+        ("most similar document first", test_most_similar_first),
+        ("vector-only query finds its match", test_vector_only_query),
     ]
     passed = 0
     for name, fn in tests:
@@ -320,22 +444,44 @@ def _run_tests():
 _run_tests()
 `,
     hints: [
-      "A message references its conversation by id. What happens when that id does not exist?",
-      "add_message appends without checking the conversations table \u2014 the foreign-key rule exists nowhere.",
-      "Minimal fix: in add_message, raise ValueError unless conv_id is in self.conversations.",
+      "The keyword ranking is fine and the fusion is fine — so which ranking puts the worst documents first?",
+      "The vector ranking sorts cosine ascending: the least similar document gets rank 1 and the most RRF weight.",
+      "Minimal fix: sort the vector ranking by -cosine (descending), like the keyword ranking.",
     ],
   },
   quiz: [
     {
+      question: "What does pgvector add to Postgres?",
+      options: [
+        "A second database for vectors",
+        "A vector column type and nearest-neighbour search, in the same database and transaction as the other tables",
+        "A faster SQL parser",
+        "Automatic embeddings",
+      ],
+      answer: 1,
+      explain: "pgvector stores embeddings next to the rows they describe — one backup, one transaction, no sync job to a separate vector store.",
+    },
+    {
+      question: "What is RRF fusion?",
+      options: [
+        "Averaging the raw scores of two rankers",
+        "Each document scores 1/(60 + rank) in each ranking, and the scores add up — agreement across rankers wins",
+        "Taking the top result of each ranker",
+        "Re-embedding the query",
+      ],
+      answer: 1,
+      explain: "RRF fuses rankings, not scores. A document ranked 1st and 2nd beats one ranked 1st and 50th, because it is good on both signals.",
+    },
+    {
       question: "Why put the user id on every vector row?",
       options: [
         "For sorting",
-        "So retrieval can filter to the caller's own documents \u2014 without it, one user can retrieve another's data",
+        "So retrieval can filter to the caller's own documents — without it, one user can retrieve another's data",
         "For faster search",
         "Vectors need an owner for the index",
       ],
       answer: 1,
-      explain: "The owner column is the security boundary. Retrieval without it leaks across users (Day 89).",
+      explain: "The owner column is the security boundary. Retrieval without it leaks across users.",
     },
     {
       question: "Why enforce a vector's dimension in the database?",
@@ -349,37 +495,15 @@ _run_tests()
       explain: "A 1536-dim model writing into a 768-dim column is a silent corruption. The constraint turns it into a loud error.",
     },
     {
-      question: "What belongs in the evals table?",
+      question: "Hybrid search returns the least similar documents first. What is the most likely bug?",
       options: [
-        "Only the final score",
-        "Question, score, model and timestamp \u2014 so regressions can be queried, not argued about",
-        "Only failing questions",
-        "The model weights",
+        "The keyword ranking is wrong",
+        "The vector ranking sorts cosine ascending instead of descending",
+        "The RRF constant is too large",
+        "top_k is too small",
       ],
       answer: 1,
-      explain: "Evals as rows make 'did it get worse?' a query. Evals as spreadsheets make it a debate.",
-    },
-    {
-      question: "Why write a rule in both the application code and the schema?",
-      options: [
-        "Redundancy is fashionable",
-        "Code gives a good error message; the schema guarantees the rule when code, scripts or other services bypass it",
-        "Schemas are faster",
-        "Code cannot check anything",
-      ],
-      answer: 1,
-      explain: "Application checks are convenient; schema constraints are the guarantee that survives every other writer.",
-    },
-    {
-      question: "A message references a deleted conversation. What should the database do?",
-      options: [
-        "Keep it",
-        "Reject it or cascade-delete it \u2014 orphan rows must never exist",
-        "Hide it from the API only",
-        "Move it to another conversation",
-      ],
-      answer: 1,
-      explain: "Orphan rows are data corruption. The foreign key either blocks the write or cleans up the children.",
+      explain: "Ascending cosine gives rank 1 — and the most RRF weight — to the least similar document. Both rankings must sort best first.",
     },
   ],
 };

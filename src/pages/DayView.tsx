@@ -19,7 +19,8 @@ export function DayView() {
   const day = Number(params.day);
   const progress = useProgress();
   const track = progress.activeTrack;
-  const meta = Number.isInteger(day) && day >= 1 && day <= 100 ? getDayMeta(track, day) : undefined;
+  const totalDays = TRACKS[track].days.length;
+  const meta = Number.isInteger(day) && day >= 1 && day <= totalDays ? getDayMeta(track, day) : undefined;
   const content = meta ? getDay(track, day) : null;
   const dp = progress.days[String(day)];
 
@@ -28,7 +29,7 @@ export function DayView() {
       <div className="rise-in">
         <h1 className="text-xl font-medium text-ink">Day not found</h1>
         <p className="mt-1 text-sm text-ink2">
-          Days run from 1 to 100.
+          Days run from 1 to {totalDays}.
         </p>
         <Link to="/days" className="mt-4 inline-block text-sm text-accent hover:underline">
           Back to all days
@@ -74,7 +75,7 @@ export function DayView() {
       ) : (
         <span />
       )}
-      {day < 100 ? (
+      {day < totalDays ? (
         <Link
           to={`/days/${day + 1}`}
           className="inline-flex items-center gap-2 text-sm text-ink2 transition-colors hover:text-ink"

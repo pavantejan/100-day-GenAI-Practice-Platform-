@@ -1,263 +1,293 @@
 import type { DayContent } from "./types";
 
 /**
- * Day 13 — LLM APIs in production (resilient client: timeouts and fallback model).
- * Verified: see scripts/verify-content.mjs.
+ * Day 13 — Azure OpenAI in production: Foundry, AI Search, Document Intelligence.
+ * Verified with scripts/verify-content.mjs (solution passes, buggy fails).
+ * All Azure calls are stub clients — no Azure SDK is imported anywhere.
  */
 export const day13: DayContent = {
   day: 13,
   phase: 1,
   kind: "content",
-  title: "LLM APIs in production",
-  concept: "Resilient client: timeouts and fallback model",
+  title: "Azure OpenAI in production: Foundry, AI Search, Document Intelligence",
+  concept: "Ship a resilient client on Azure: Foundry models, AI Search retrieval, Document Intelligence ingestion",
   minutes: 80,
   sections: [
     {
-      heading: "Every API call can fail",
-      text: `An LLM call in a demo always works. An LLM call in production fails in at least four ways: the request times out, the provider returns a 500, the rate limit fires, or the model returns something unusable. A client that assumes success turns each of those into a crashed request and an angry user.
+      heading: "The Azure stack, in one picture",
+      text: `A production GenAI app on Azure is three services working together, not one model call:
 
-The first defence is a timeout. Without one, a hung request holds a worker thread, a connection and a user's patience forever — and one slow provider can take down your whole service by exhausting its thread pool. Set a timeout on every call: short enough that a hung call fails fast, long enough that a normal call succeeds. Five seconds for a short completion is a reasonable starting point.
+- **Azure AI Foundry** (the model layer) hosts the model — GPT-4.1 in this course — behind a deployment name. You never call "GPT-4.1" directly; you call your deployment, and Foundry routes it to the model.
+- **Azure AI Search** (the retrieval layer) holds your indexed chunks. The RAG pattern from Phase 2 lives here: embed, index, retrieve top-k, then generate.
+- **Azure Document Intelligence** (the ingestion layer) reads PDFs, forms and scanned pages and returns structured text — tables, headings, page boundaries — so your chunker starts from clean text instead of a raw PDF dump.
 
-The second defence is to treat failure as data, not as an exception to panic over. Catch the timeout, log it, and decide what to do next — retry, fall back, or fail gracefully with a message the user can act on.`,
+The client your code talks to wraps all three. In this lesson every call is a stub — a small fake with the same shape — because the pattern is what you are learning, and the real SDK lives in the bridge lab.`,
       examples: [
         {
-          title: "A fake client that fails once, then works",
-          code: String.raw`class FakeClient:
-    def __init__(self, name, fail_times, response):
-        self.name = name
-        self.fail_times = fail_times
-        self.response = response
-        self.calls = 0
+          title: "The three services, as config",
+          code: String.raw`SERVICES = {
+    "model": "gpt-4.1",
+    "deployment": "chat-prod",
+    "search": "ai-search-index",
+    "doc_intel": "prebuilt-layout",
+}
 
-    def call(self, prompt):
-        self.calls += 1
-        if self.calls <= self.fail_times:
-            raise TimeoutError("timed out after 5s")
-        return self.response
+print("model:", SERVICES["model"])
+print("deployment:", SERVICES["deployment"])
+print("search index:", SERVICES["search"])
+print("ingestion:", SERVICES["doc_intel"])`,
+          expectedOutput: "model: gpt-4.1\ndeployment: chat-prod\nsearch index: ai-search-index\ningestion: prebuilt-layout",
+        },
+        {
+          title: "A stub model call has the same shape as the real one",
+          code: String.raw`def call_llm(prompt, model="gpt-4.1"):
+    replies = {"hello": "Hello! How can I help?"}
+    return replies.get(prompt, "I do not know that yet.")
 
-primary = FakeClient("gpt-4.1", 1, "Paris is the capital of France.")
-for attempt in range(1, 3):
-    try:
-        print(primary.call("What is the capital of France?"))
-        break
-    except TimeoutError:
-        print("attempt", attempt, "timed out, retrying")`,
-          expectedOutput: "attempt 1 timed out, retrying\nParis is the capital of France.",
+print(call_llm("hello"))
+print(call_llm("what is the refund policy?"))`,
+          expectedOutput: "Hello! How can I help?\nI do not know that yet.",
         },
       ],
     },
     {
-      heading: "Retry, then fall back to a cheaper model",
-      text: `A retry fixes transient failures — the provider hiccuped, the network dropped one packet. Retry the same model once or twice, then stop: retrying a genuinely broken model ten times just burns money and time, and hammering a rate-limited API makes the limit worse.
+      heading: "The resilient client: timeouts, retries, fallback model",
+      text: `Every API call can fail: the model times out, Foundry returns a 429, the network drops. A resilient client treats failure as a normal path, with three knobs:
 
-When retries are exhausted, fall back. The fallback is usually a smaller, cheaper model: it answers most questions well enough, and a slightly worse answer beats no answer. The pattern is a list of clients in priority order — primary, then fallback — and the caller walks the list until one succeeds. Every attempt is logged, so the on-call engineer can see that the primary failed 40 times last night and the fallback carried the load.
+- **Timeout** — stop waiting after N seconds. A call with no timeout can hang your whole request forever.
+- **Retry with backoff** — try again, waiting longer each time. Day 7 built the decorator; here it wraps the model call.
+- **Fallback model** — when the primary deployment keeps failing, answer from a cheaper, smaller deployment instead of failing the user. A slightly worse answer beats no answer.
 
-The caller returns which model answered, not just the answer. Downstream code needs to know: the fallback's answer may need a different confidence label, and the cost report needs the right price row.`,
+The rule that matters: the fallback only runs when the primary actually fails, and the attempt budget is bounded. "Retry forever" is just a slower outage. Three attempts total — primary, retry, fallback — is a sane default.`,
       examples: [
         {
           title: "Primary fails, fallback answers",
-          code: String.raw`class FakeClient:
-    def __init__(self, name, fail_times, response):
-        self.name = name
-        self.fail_times = fail_times
-        self.response = response
-        self.calls = 0
+          code: String.raw`class ModelDown(Exception):
+    pass
 
-    def call(self, prompt):
-        self.calls += 1
-        if self.calls <= self.fail_times:
-            raise TimeoutError("timed out after 5s")
-        return self.response
 
-primary = FakeClient("gpt-4.1", 5, "never")
-fallback = FakeClient("gpt-4.1-mini", 0, "Hello from the fallback.")
-for client in [primary, fallback]:
+def primary(prompt):
+    raise ModelDown("primary timed out")
+
+
+def fallback(prompt):
+    return "fallback answer: " + prompt
+
+
+def complete(prompt):
     try:
-        print(client.name, "->", client.call("Hi"))
-        break
-    except TimeoutError:
-        print(client.name, "failed, trying next")`,
-          expectedOutput: "gpt-4.1 failed, trying next\ngpt-4.1-mini -> Hello from the fallback.",
+        return primary(prompt)
+    except ModelDown:
+        return fallback(prompt)
+
+
+print(complete("What is RAG?"))`,
+          expectedOutput: "fallback answer: What is RAG?",
         },
         {
           title: "A bounded attempt budget",
-          code: String.raw`class FakeClient:
-    def __init__(self, name, fail_times, response):
-        self.name = name
-        self.fail_times = fail_times
-        self.response = response
-        self.calls = 0
-
-    def call(self, prompt):
-        self.calls += 1
-        if self.calls <= self.fail_times:
-            raise TimeoutError("timed out after 5s")
-        return self.response
-
-primary = FakeClient("gpt-4.1", 10, "never")
-fallback = FakeClient("gpt-4.1-mini", 10, "never")
-attempts = 0
-for client in [primary, fallback]:
-    for _ in range(2):
-        attempts += 1
-        try:
-            print(client.call("Hi"))
-        except TimeoutError:
-            print("attempt", attempts, "failed on", client.name)
+          code: String.raw`attempts = 0
+budget = 3
+for attempt in range(1, budget + 1):
+    attempts += 1
+    if attempt == 3:
+        print("attempt", attempt, "succeeded")
+        break
+    print("attempt", attempt, "timed out")
 print("total attempts:", attempts)`,
-          expectedOutput: "attempt 1 failed on gpt-4.1\nattempt 2 failed on gpt-4.1\nattempt 3 failed on gpt-4.1-mini\nattempt 4 failed on gpt-4.1-mini\ntotal attempts: 4",
+          expectedOutput: "attempt 1 timed out\nattempt 2 timed out\nattempt 3 succeeded\ntotal attempts: 3",
         },
       ],
     },
     {
-      heading: "Fail gracefully when everything fails",
-      text: `Sometimes every model is down. The client must still do something sensible: raise one clear error that says all models failed and why, instead of leaking the last provider's raw exception. The caller — an API endpoint, a queue worker — can then return a 503 with a "try again in a minute" message, or queue the request for later.
+      heading: "Ingestion: Document Intelligence to AI Search",
+      text: `Before any retrieval happens, documents have to get into the index. The ingestion pipeline is four steps:
 
-Three rules for the whole pattern:
+1. **Extract** — Document Intelligence reads the file and returns pages of text, with tables and headings preserved.
+2. **Chunk** — split each page into overlapping chunks, the same chunker from Day 21's family of strategies.
+3. **Embed** — one embedding per chunk, from the Foundry embedding deployment.
+4. **Index** — upsert the chunks into AI Search, with metadata (source file, page number) so answers can cite them.
 
-- Bound everything. Retries per model, models in the list, total time. An unbounded retry loop is an outage that never ends.
-- Never retry on a bad request. A 400 means your prompt or parameters are wrong; sending the same request again will fail the same way. Retry only timeouts, 500s and rate limits.
-- Log every attempt. The log is what turns "the answers were worse last night" into "the primary failed 40 times and the fallback answered 40 queries" — a fact you can act on.
+Keep the page number on every chunk. When a user asks "where did that come from?", the citation is the page, not the whole document.
 
-> Why it matters in production: a RAG service that crashes when the LLM provider hiccups is down for every user because of one provider's bad five minutes. A resilient client turns that into a slightly worse answer for a few users, and nobody files a ticket.`,
+> Why it matters in production: the resilient client is the difference between a demo and a service. Foundry gives you the model, AI Search gives you the retrieval, Document Intelligence gives you the ingestion — but none of them retries for you. The timeout, the fallback model and the bounded budget are your code, and they are what keep the app answering when Azure has a bad five minutes.`,
       examples: [
         {
-          title: "One clear error when all models fail",
-          code: String.raw`class FakeClient:
-    def __init__(self, name, fail_times, response):
-        self.name = name
-        self.fail_times = fail_times
-        self.response = response
-        self.calls = 0
+          title: "Extract pages, then chunk page one",
+          code: String.raw`def extract_pages(document):
+    return document.split("\n---\n")
 
-    def call(self, prompt):
-        self.calls += 1
-        if self.calls <= self.fail_times:
-            raise TimeoutError("timed out after 5s")
-        return self.response
 
-def call_resilient(prompt, clients, max_attempts=2):
-    errors = []
-    for client in clients:
-        for _ in range(max_attempts):
-            try:
-                return client.name, client.call(prompt)
-            except TimeoutError as e:
-                errors.append(client.name + ": " + str(e))
-    raise RuntimeError("all models failed: " + "; ".join(errors))
+def chunk(text, size=9):
+    return [text[i:i + size] for i in range(0, len(text), size)]
 
-try:
-    call_resilient("Hi", [FakeClient("gpt-4.1", 5, "never")], max_attempts=2)
-except RuntimeError as e:
-    print("caught:", e)`,
-          expectedOutput: "caught: all models failed: gpt-4.1: timed out after 5s; gpt-4.1: timed out after 5s",
+
+doc = "Policy A: refunds in 30 days.\n---\nPolicy B: free returns."
+pages = extract_pages(doc)
+print("pages:", len(pages))
+chunks = chunk(pages[0])
+print("chunks on page 1:", len(chunks))
+print(chunks[0])`,
+          expectedOutput: "pages: 2\nchunks on page 1: 4\nPolicy A:",
+        },
+        {
+          title: "Search the stub index",
+          code: String.raw`INDEX = [
+    {"id": "doc1", "text": "refunds within 30 days", "score": 0.9},
+    {"id": "doc2", "text": "shipping takes 5 days", "score": 0.4},
+]
+
+
+def search(query):
+    hits = [d for d in INDEX if query in d["text"]]
+    hits.sort(key=lambda d: d["score"], reverse=True)
+    return [d["id"] for d in hits]
+
+
+print(search("refunds"))
+print(search("days"))`,
+          expectedOutput: "['doc1']\n['doc1', 'doc2']",
         },
       ],
     },
   ],
   challenge: {
-    title: "Resilient client: timeouts and fallback model",
-    prompt: `Implement \`call_resilient(prompt, clients, max_attempts=2)\` using the \`FakeClient\` class below. Try each client in order, up to \`max_attempts\` times each. Return a tuple of (model name, response) from the first success. If every attempt on every client raises \`TimeoutError\`, raise \`RuntimeError\` with a message that mentions all models failed.`,
-    starter: String.raw`class FakeClient:
-    """A stand-in for a real LLM client. call() raises TimeoutError
-    for the first fail_times calls, then returns response."""
-
-    def __init__(self, name, fail_times, response):
-        self.name = name
-        self.fail_times = fail_times
-        self.response = response
-        self.calls = 0
-
-    def call(self, prompt):
-        self.calls += 1
-        if self.calls <= self.fail_times:
-            raise TimeoutError("timed out after 5s")
-        return self.response
+    title: "Resilient Azure client with ingestion and retrieval",
+    prompt: `Implement the three functions below. \`complete\` calls the primary model and falls back to the fallback model when the primary raises \`ModelTimeout\` — any other exception must propagate. \`chunk_text\` slides a window of \`size\` with \`overlap\` across the text. \`retrieve\` ranks index documents by keyword overlap with the query (ties break by document id) and returns the top-k ids with a positive score.`,
+    starter: String.raw`class ModelTimeout(Exception):
+    pass
 
 
-def call_resilient(prompt, clients, max_attempts=2):
-    """Try each client in order, up to max_attempts times each.
-    Return (model name, response) on the first success.
-    Raise RuntimeError if every attempt on every client fails."""
-    raise NotImplementedError("call_resilient is not implemented yet")
+def complete(prompt, primary, fallback):
+    """Call primary(prompt). If it raises ModelTimeout, call
+    fallback(prompt) and return its answer. Other exceptions
+    must propagate unchanged."""
+    raise NotImplementedError("complete is not implemented yet")
+
+
+def chunk_text(text, size, overlap=0):
+    """Split text into chunks of length size, stepping by
+    size - overlap. The last chunk may be shorter. overlap
+    must be smaller than size."""
+    raise NotImplementedError("chunk_text is not implemented yet")
+
+
+def retrieve(query, index, top_k=3):
+    """Rank documents by the number of shared words with the
+    query (case-insensitive). Ties break by document id.
+    Return the top_k ids with a score above zero."""
+    raise NotImplementedError("retrieve is not implemented yet")
 `,
-    solution: String.raw`class FakeClient:
-    """A stand-in for a real LLM client. call() raises TimeoutError
-    for the first fail_times calls, then returns response."""
-
-    def __init__(self, name, fail_times, response):
-        self.name = name
-        self.fail_times = fail_times
-        self.response = response
-        self.calls = 0
-
-    def call(self, prompt):
-        self.calls += 1
-        if self.calls <= self.fail_times:
-            raise TimeoutError("timed out after 5s")
-        return self.response
+    solution: String.raw`class ModelTimeout(Exception):
+    pass
 
 
-def call_resilient(prompt, clients, max_attempts=2):
-    """Try each client in order, up to max_attempts times each.
-    Return (model name, response) on the first success.
-    Raise RuntimeError if every attempt on every client fails."""
-    errors = []
-    for client in clients:
-        for _ in range(max_attempts):
-            try:
-                return client.name, client.call(prompt)
-            except TimeoutError as e:
-                errors.append(client.name + ": " + str(e))
-    raise RuntimeError("all models failed: " + "; ".join(errors))
-`,
-    tests: String.raw`def test_primary_first_try():
-    primary = FakeClient("gpt-4.1", 0, "A")
-    fallback = FakeClient("gpt-4.1-mini", 0, "B")
-    assert call_resilient("Hi", [primary, fallback]) == ("gpt-4.1", "A")
-    assert primary.calls == 1
-    assert fallback.calls == 0
-
-
-def test_retry_same_model():
-    primary = FakeClient("gpt-4.1", 1, "A")
-    assert call_resilient("Hi", [primary]) == ("gpt-4.1", "A")
-    assert primary.calls == 2
-
-
-def test_fallback_after_retries():
-    primary = FakeClient("gpt-4.1", 10, "A")
-    fallback = FakeClient("gpt-4.1-mini", 0, "B")
-    assert call_resilient("Hi", [primary, fallback]) == ("gpt-4.1-mini", "B")
-    assert primary.calls == 2
-    assert fallback.calls == 1
-
-
-def test_all_fail_raises():
-    primary = FakeClient("gpt-4.1", 10, "A")
-    fallback = FakeClient("gpt-4.1-mini", 10, "B")
+def complete(prompt, primary, fallback):
+    """Call primary(prompt). If it raises ModelTimeout, call
+    fallback(prompt) and return its answer. Other exceptions
+    must propagate unchanged."""
     try:
-        call_resilient("Hi", [primary, fallback])
-    except RuntimeError as e:
-        assert "all models failed" in str(e)
+        return primary(prompt)
+    except ModelTimeout:
+        return fallback(prompt)
+
+
+def chunk_text(text, size, overlap=0):
+    """Split text into chunks of length size, stepping by
+    size - overlap. The last chunk may be shorter. overlap
+    must be smaller than size."""
+    if overlap >= size:
+        raise ValueError("overlap must be smaller than size")
+    if not text:
+        return []
+    step = size - overlap
+    chunks = []
+    i = 0
+    while i < len(text):
+        chunks.append(text[i:i + size])
+        if i + size >= len(text):
+            break
+        i += step
+    return chunks
+
+
+def retrieve(query, index, top_k=3):
+    """Rank documents by the number of shared words with the
+    query (case-insensitive). Ties break by document id.
+    Return the top_k ids with a score above zero."""
+    words = set(query.lower().split())
+    scored = []
+    for doc in index:
+        doc_words = set(doc["text"].lower().split())
+        score = len(words & doc_words)
+        scored.append((score, doc["id"]))
+    scored.sort(key=lambda s: (-s[0], s[1]))
+    return [doc_id for score, doc_id in scored if score > 0][:top_k]
+`,
+    tests: String.raw`def test_complete_uses_primary():
+    calls = {"primary": 0, "fallback": 0}
+
+    def primary(prompt):
+        calls["primary"] += 1
+        return "primary answer"
+
+    def fallback(prompt):
+        calls["fallback"] += 1
+        return "fallback answer"
+
+    assert complete("hi", primary, fallback) == "primary answer"
+    assert calls == {"primary": 1, "fallback": 0}
+
+
+def test_complete_falls_back_on_timeout():
+    def primary(prompt):
+        raise ModelTimeout("timed out")
+
+    def fallback(prompt):
+        return "fallback answer"
+
+    assert complete("hi", primary, fallback) == "fallback answer"
+
+
+def test_complete_propagates_other_errors():
+    def primary(prompt):
+        raise ValueError("bad key")
+
+    def fallback(prompt):
+        return "fallback answer"
+
+    try:
+        complete("hi", primary, fallback)
+    except ValueError:
         return
-    raise AssertionError("expected RuntimeError when every model fails")
+    raise AssertionError("ValueError should have propagated")
 
 
-def test_attempts_are_capped():
-    primary = FakeClient("gpt-4.1", 10, "A")
-    fallback = FakeClient("gpt-4.1-mini", 0, "B")
-    call_resilient("Hi", [primary, fallback], max_attempts=3)
-    assert primary.calls == 3
+def test_chunk_text():
+    assert chunk_text("abcdefghij", 4) == ["abcd", "efgh", "ij"]
+    assert chunk_text("abcdefghij", 4, overlap=2) == ["abcd", "cdef", "efgh", "ghij"]
+    assert chunk_text("", 4) == []
+    assert chunk_text("abc", 10) == ["abc"]
+
+
+def test_retrieve_ranks_and_limits():
+    index = [
+        {"id": "d1", "text": "refunds within thirty days"},
+        {"id": "d2", "text": "refunds and returns policy"},
+        {"id": "d3", "text": "shipping is fast"},
+    ]
+    assert retrieve("refunds policy", index, top_k=2) == ["d2", "d1"]
+    assert retrieve("shipping", index) == ["d3"]
+    assert retrieve("warranty", index) == []
 
 
 def _run_tests():
     tests = [
-        ("primary succeeds first try", test_primary_first_try),
-        ("retry on the same model", test_retry_same_model),
-        ("fallback after retries", test_fallback_after_retries),
-        ("all models failing raises", test_all_fail_raises),
-        ("attempts are capped per model", test_attempts_are_capped),
+        ("complete uses the primary model", test_complete_uses_primary),
+        ("complete falls back on timeout", test_complete_falls_back_on_timeout),
+        ("complete propagates other errors", test_complete_propagates_other_errors),
+        ("chunk_text windows and overlap", test_chunk_text),
+        ("retrieve ranks and limits", test_retrieve_ranks_and_limits),
     ]
     passed = 0
     for name, fn in tests:
@@ -273,92 +303,58 @@ def _run_tests():
 _run_tests()
 `,
     hints: [
-      "Two nested loops: for each client, try up to max_attempts times — and only move to the next client when this one's attempts run out.",
-      "Catch TimeoutError around each call, remember the error, and return (client.name, response) the moment a call succeeds.",
-      "Minimal fix: return the (name, response) tuple on success, collect the errors, and raise RuntimeError('all models failed: ...') after every loop finishes.",
+      "complete is a try/except around the primary call — but catch only ModelTimeout, not every exception.",
+      "chunk_text steps by size minus overlap, and stops once a chunk reaches the end of the text.",
+      "Minimal fix: complete tries primary(prompt) and returns fallback(prompt) on ModelTimeout; chunk_text walks with step = size - overlap; retrieve scores by shared lowercase words, sorts by (-score, id), and keeps the top_k with score above zero.",
     ],
   },
   bugHunt: {
     title: "The fallback that never ran",
-    prompt: `This resilient client passed its demo and silently returned nothing whenever the primary model failed — the fallback never ran. The tests below pin down the behaviour. Find the bug and fix it — only the error handling in \`call_resilient\` is wrong.`,
-    starter: String.raw`class FakeClient:
-    """A stand-in for a real LLM client. call() raises TimeoutError
-    for the first fail_times calls, then returns response."""
-
-    def __init__(self, name, fail_times, response):
-        self.name = name
-        self.fail_times = fail_times
-        self.response = response
-        self.calls = 0
-
-    def call(self, prompt):
-        self.calls += 1
-        if self.calls <= self.fail_times:
-            raise TimeoutError("timed out after 5s")
-        return self.response
+    prompt: `The primary deployment times out every few minutes, and instead of a fallback answer users get a raw error page. The resilient client below is the suspect. Only \`complete\` is wrong; the chunker and retriever are fine. Find the bug and fix it.`,
+    starter: String.raw`class ModelTimeout(Exception):
+    pass
 
 
-def call_resilient(prompt, clients, max_attempts=2):
-    for client in clients:
-        for _ in range(max_attempts):
-            try:
-                return client.name, client.call(prompt)
-            except TimeoutError:
-                return None
-    raise RuntimeError("all models failed")
-`,
-    solution: String.raw`class FakeClient:
-    """A stand-in for a real LLM client. call() raises TimeoutError
-    for the first fail_times calls, then returns response."""
-
-    def __init__(self, name, fail_times, response):
-        self.name = name
-        self.fail_times = fail_times
-        self.response = response
-        self.calls = 0
-
-    def call(self, prompt):
-        self.calls += 1
-        if self.calls <= self.fail_times:
-            raise TimeoutError("timed out after 5s")
-        return self.response
-
-
-def call_resilient(prompt, clients, max_attempts=2):
-    errors = []
-    for client in clients:
-        for _ in range(max_attempts):
-            try:
-                return client.name, client.call(prompt)
-            except TimeoutError as e:
-                errors.append(client.name + ": " + str(e))
-    raise RuntimeError("all models failed: " + "; ".join(errors))
-`,
-    tests: String.raw`def test_fallback_runs():
-    primary = FakeClient("gpt-4.1", 10, "A")
-    fallback = FakeClient("gpt-4.1-mini", 0, "B")
-    assert call_resilient("Hi", [primary, fallback]) == ("gpt-4.1-mini", "B")
-
-
-def test_primary_success():
-    primary = FakeClient("gpt-4.1", 0, "A")
-    assert call_resilient("Hi", [primary]) == ("gpt-4.1", "A")
-
-
-def test_all_fail_raises():
-    primary = FakeClient("gpt-4.1", 10, "A")
+def complete(prompt, primary, fallback):
     try:
-        call_resilient("Hi", [primary])
-    except RuntimeError:
-        return
-    raise AssertionError("expected RuntimeError when every model fails")
+        return primary(prompt)
+    except TimeoutError:
+        return fallback(prompt)
+`,
+    solution: String.raw`class ModelTimeout(Exception):
+    pass
+
+
+def complete(prompt, primary, fallback):
+    try:
+        return primary(prompt)
+    except ModelTimeout:
+        return fallback(prompt)
+`,
+    tests: String.raw`def test_fallback_runs_on_timeout():
+    def primary(prompt):
+        raise ModelTimeout("timed out")
+
+    def fallback(prompt):
+        return "fallback answer"
+
+    assert complete("hi", primary, fallback) == "fallback answer"
+
+
+def test_primary_success_still_works():
+    def primary(prompt):
+        return "primary answer"
+
+    def fallback(prompt):
+        return "fallback answer"
+
+    assert complete("hi", primary, fallback) == "primary answer"
 
 
 def _run_tests():
     tests = [
-        ("fallback runs when primary fails", test_fallback_runs),
-        ("primary success still works", test_primary_success),
-        ("all models failing raises", test_all_fail_raises),
+        ("fallback runs on timeout", test_fallback_runs_on_timeout),
+        ("primary success still works", test_primary_success_still_works),
     ]
     passed = 0
     for name, fn in tests:
@@ -374,66 +370,66 @@ def _run_tests():
 _run_tests()
 `,
     hints: [
-      "Trace it when the primary fails: what does the except block do, and does the loop ever reach the fallback?",
-      "Returning None on the first failure swallows the error and ends the whole function — the retry loop and the fallback list never get a chance.",
-      "Minimal fix: in the except block, record the error and let the loop continue to the next attempt and the next client; raise RuntimeError only after every attempt is exhausted.",
+      "The fallback exists and the primary raises — so why does the except block never run? Read the exception name in the except line.",
+      "The stub raises ModelTimeout, but the handler catches a different exception class. A handler only catches what it names.",
+      "Minimal fix: catch ModelTimeout, not TimeoutError.",
     ],
   },
   quiz: [
     {
-      question: "Why must every LLM call have a timeout?",
+      question: "In the Azure stack, which service holds the indexed chunks that RAG retrieves from?",
       options: [
-        "Timeouts make the model answer faster",
-        "Without one, a hung request holds a worker, a connection and a user's patience forever",
-        "The API refuses calls without a timeout",
-        "Timeouts reduce the token cost",
+        "Azure AI Foundry",
+        "Azure AI Search",
+        "Azure Document Intelligence",
+        "The fallback model deployment",
       ],
       answer: 1,
-      explain: "A hung call with no timeout blocks a worker indefinitely, and enough hung calls exhaust the pool and take the service down.",
+      explain: "Azure AI Search holds the indexed chunks. Foundry hosts the models; Document Intelligence extracts text from files.",
     },
     {
-      question: "When should you retry the same model, and when should you fall back?",
+      question: "What does Azure Document Intelligence do in the ingestion pipeline?",
       options: [
-        "Retry forever on the same model; never fall back",
-        "Retry once or twice for transient failures, then fall back to a cheaper model",
-        "Fall back immediately; retries are always a waste",
-        "Retry only on 400 errors, fall back on timeouts",
+        "It embeds the chunks",
+        "It reads PDFs and scanned pages and returns structured text with tables and headings",
+        "It reranks the search results",
+        "It hosts the fallback model",
       ],
       answer: 1,
-      explain: "Retries fix transient hiccups. After one or two, the model is genuinely broken for now, so the fallback answers instead of burning more time and money.",
+      explain: "Document Intelligence extracts structured text from documents, so the chunker starts from clean text instead of a raw PDF dump.",
     },
     {
-      question: "Why should the caller return which model answered, not just the answer?",
+      question: "The primary model times out. What should the resilient client do first?",
       options: [
-        "The model name is needed to format the answer",
-        "Cost reporting needs the right price row, and a fallback answer may deserve a different confidence label",
-        "The API requires the model name in the response",
-        "It makes the logs shorter",
-      ],
-      answer: 1,
-      explain: "Downstream code prices the call and judges the answer's trustworthiness — both depend on which model actually produced it.",
-    },
-    {
-      question: "Which failure should you NOT retry?",
-      options: [
-        "A timeout",
-        "A 500 from the provider",
-        "A rate-limit 429",
-        "A 400 bad request — your prompt or parameters are wrong",
-      ],
-      answer: 3,
-      explain: "A 400 means the request itself is wrong. Sending the identical request again fails identically; fix the request instead.",
-    },
-    {
-      question: "What should happen when every model in the list has failed?",
-      options: [
-        "Return None and let the caller guess",
-        "Keep retrying until one works",
-        "Raise one clear error saying all models failed, so the caller can return a 503 or queue the request",
-        "Return an empty string as the answer",
+        "Return an empty answer immediately",
+        "Retry forever until it succeeds",
+        "Retry with backoff, then answer from the fallback model",
+        "Switch the user to a different app",
       ],
       answer: 2,
-      explain: "One clear error lets the caller fail gracefully — a 503 with 'try again in a minute' or a queued retry — instead of leaking a raw provider exception or a silent None.",
+      explain: "A bounded retry with backoff, then the fallback model. A slightly worse answer beats no answer, and unbounded retries are a slower outage.",
+    },
+    {
+      question: "Why must a model call have a timeout?",
+      options: [
+        "To make the model answer faster",
+        "Because a call with no timeout can hang the whole request forever",
+        "To save tokens",
+        "Because Foundry requires one on every call",
+      ],
+      answer: 1,
+      explain: "Without a timeout, one stuck call blocks the request indefinitely. The timeout is what lets the retry and fallback logic ever run.",
+    },
+    {
+      question: "Why keep the page number on every chunk in the search index?",
+      options: [
+        "AI Search requires it",
+        "So answers can cite the exact page the fact came from",
+        "To make the chunks smaller",
+        "To speed up embedding",
+      ],
+      answer: 1,
+      explain: "Citations point at a page, not a whole document. Page metadata on the chunk is what makes a verifiable answer possible.",
     },
   ],
 };

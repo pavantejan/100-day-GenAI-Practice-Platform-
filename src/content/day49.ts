@@ -1,20 +1,23 @@
 import type { DayContent } from "./types";
 
 /**
- * Day 49 — AutoGen: multi-agent conversations.
+ * Day 49 — MAF: multi-agent conversations.
  * Verified with scripts/verify-content.mjs (solution passes, buggy fails).
+ * The agents are stub functions — no agent framework is imported.
+ * AutoGen is maintenance mode; this day uses the Microsoft Agent
+ * Framework (MAF), with A2A as the inter-agent protocol.
  */
 export const day49: DayContent = {
   day: 49,
   phase: 3,
   kind: "content",
-  title: "AutoGen: multi-agent conversations",
-  concept: "Coder and reviewer agent pair solving a task",
+  title: "MAF: multi-agent conversations",
+  concept: "Coder and reviewer agent pair in the Microsoft Agent Framework",
   minutes: 80,
   sections: [
     {
       heading: "Two agents, one conversation",
-      text: `A single agent writes code and reviews its own work — and like a writer proofreading their own draft, it misses its own mistakes. AutoGen's answer is to split the job across agents that talk to each other: a **coder** writes the code, a **reviewer** reads it and replies with APPROVE or with feedback, and the coder revises. The conversation itself is the workflow.
+      text: `A single agent writes code and reviews its own work — and like a writer proofreading their own draft, it misses its own mistakes. The Microsoft Agent Framework (MAF) splits the job across agents that talk to each other: a **coder** writes the code, a **reviewer** reads it and replies with APPROVE or with feedback, and the coder revises. The conversation itself is the workflow.
 
 Each agent is just a role plus a model call. The coder's system prompt says "write code for the task"; the reviewer's says "check this code for bugs and reply APPROVE or give concrete feedback". They share one message history, so every reply sees everything said so far. The loop ends when the reviewer approves, or when the round budget runs out.
 
@@ -51,22 +54,33 @@ print(reviewer("def add(a, b):\n    return a - b"))`,
       ],
     },
     {
-      heading: "The conversation is the state",
-      text: `In a single-agent loop the state is a scratchpad; in a multi-agent conversation the state is the message history. Each agent's reply is appended to the shared history, and the next agent reads the whole thing. That is how the reviewer sees the code, and how the coder sees the feedback.
+      heading: "A2A: agents talk in envelopes",
+      text: `In MAF the agents do not just append raw text — they exchange messages under the A2A (agent-to-agent) protocol. Every message is an envelope with four fields: who sent it, who it is for, what kind of message it is, and the content itself. The envelope is what makes the conversation routable: a supervisor can see that a message is a "code" delivery from the coder to the reviewer, or an "approval" from the reviewer to the coder, without reading the text.
 
-Two rules keep the conversation honest. First, **termination**: the loop must have a clear end — an APPROVE message, or a round limit. A reviewer that always finds fault and a coder that always revises is an infinite conversation. Second, **no silent drops**: every message goes into the history. If the coder never sees the feedback, it will happily return the same buggy code forever — the multi-agent version of the Day 43 scratchpad bug.
-
-In this lesson the agents are stub functions, not model calls: the coder returns buggy code unless the prompt contains the feedback, and the reviewer checks for the fix. The loop logic is identical to the real thing.`,
+The history is still the shared state — each envelope is appended, and the next agent reads the whole conversation. Two rules keep it honest. First, **termination**: the loop must have a clear end — an APPROVE message, or a round limit. A reviewer that always finds fault and a coder that always revises is an infinite conversation. Second, **no silent drops**: every envelope goes into the history. If the coder never sees the feedback, it will happily return the same buggy code forever.`,
       examples: [
         {
-          title: "History grows one message at a time",
+          title: "An A2A envelope has four fields",
+          code: String.raw`envelope = {
+    "from": "coder",
+    "to": "reviewer",
+    "kind": "code",
+    "text": "def add(a, b):\n    return a + b",
+}
+print(envelope["from"], "->", envelope["to"])
+print("kind:", envelope["kind"])`,
+          expectedOutput: "coder -> reviewer\nkind: code",
+        },
+        {
+          title: "History grows one envelope at a time",
           code: String.raw`history = []
-history.append({"role": "coder", "text": "def add(a, b):\n    return a - b"})
-history.append({"role": "reviewer", "text": "FEEDBACK: use + to add, not -"})
-history.append({"role": "coder", "text": "def add(a, b):\n    return a + b"})
+history.append({"from": "coder", "to": "reviewer", "kind": "code",
+                "text": "def add(a, b):\n    return a - b"})
+history.append({"from": "reviewer", "to": "coder", "kind": "feedback",
+                "text": "FEEDBACK: use + to add, not -"})
 for message in history:
-    print(message["role"] + ":", message["text"].split("\n")[0])`,
-          expectedOutput: "coder: def add(a, b):\nreviewer: FEEDBACK: use + to add, not -\ncoder: def add(a, b):",
+    print(message["from"], "->", message["to"], ":", message["kind"])`,
+          expectedOutput: "coder -> reviewer : code\nreviewer -> coder : feedback",
         },
       ],
     },
@@ -92,20 +106,22 @@ print("approved:", approved, "| rounds used:", rounds)`,
     },
   ],
   challenge: {
-    title: "Build a coder and reviewer agent pair",
-    prompt: `Implement \`run_pair\` below. It takes a task, a \`coder\` callable (prompt -> code) and a \`reviewer\` callable (code -> "APPROVE" or "FEEDBACK: ..."). Each round: the coder writes code from the task plus any feedback so far, the reviewer replies, and APPROVE ends the loop. Keep the full message history (coder and reviewer turns). Return {"code": str, "approved": bool, "rounds": int, "history": [...]}. Stop after \`max_rounds\` rounds.`,
+    title: "Build a coder and reviewer agent pair in MAF",
+    prompt: `Implement \`run_pair\` below. It takes a task, a \`coder\` callable (prompt -> code) and a \`reviewer\` callable (code -> "APPROVE" or "FEEDBACK: ..."). Each round: the coder writes code from the task plus any feedback so far, the reviewer replies, and APPROVE ends the loop. Every turn is recorded as an A2A envelope: {"from": "coder", "to": "reviewer", "kind": "code", "text": code} for the coder and {"from": "reviewer", "to": "coder", "kind": "approval" or "feedback", "text": reply} for the reviewer. Return {"code": str, "approved": bool, "rounds": int, "history": [...]}. Stop after \`max_rounds\` rounds.`,
     starter: String.raw`def run_pair(task, coder, reviewer, max_rounds=3):
-    """Coder + reviewer loop.
+    """Coder + reviewer loop in MAF, speaking A2A.
 
     coder(prompt) -> code string; reviewer(code) -> "APPROVE" or "FEEDBACK: ...".
+    History holds A2A envelopes with from/to/kind/text.
     Returns {"code": str, "approved": bool, "rounds": int, "history": [...]}.
     """
     raise NotImplementedError("run_pair is not implemented yet")
 `,
     solution: String.raw`def run_pair(task, coder, reviewer, max_rounds=3):
-    """Coder + reviewer loop.
+    """Coder + reviewer loop in MAF, speaking A2A.
 
     coder(prompt) -> code string; reviewer(code) -> "APPROVE" or "FEEDBACK: ...".
+    History holds A2A envelopes with from/to/kind/text.
     Returns {"code": str, "approved": bool, "rounds": int, "history": [...]}.
     """
     history = []
@@ -116,9 +132,10 @@ print("approved:", approved, "| rounds used:", rounds)`,
         rounds += 1
         prompt = task if not feedback else task + "\n" + feedback
         code = coder(prompt)
-        history.append({"role": "coder", "text": code})
+        history.append({"from": "coder", "to": "reviewer", "kind": "code", "text": code})
         reply = reviewer(code)
-        history.append({"role": "reviewer", "text": reply})
+        kind = "approval" if reply == "APPROVE" else "feedback"
+        history.append({"from": "reviewer", "to": "coder", "kind": kind, "text": reply})
         if reply == "APPROVE":
             return {"code": code, "approved": True, "rounds": rounds, "history": history}
         feedback = reply
@@ -146,10 +163,13 @@ def test_pair_converges_in_two_rounds():
     assert "a + b" in result["code"]
 
 
-def test_history_records_both_agents():
+def test_history_records_a2a_envelopes():
     result = run_pair("write add(a, b)", scripted_coder(), scripted_reviewer)
-    roles = [m["role"] for m in result["history"]]
-    assert roles == ["coder", "reviewer", "coder", "reviewer"]
+    senders = [m["from"] for m in result["history"]]
+    assert senders == ["coder", "reviewer", "coder", "reviewer"]
+    assert result["history"][0]["kind"] == "code"
+    assert result["history"][1]["kind"] == "feedback"
+    assert result["history"][3]["kind"] == "approval"
     assert "FEEDBACK" in result["history"][1]["text"]
 
 
@@ -189,7 +209,7 @@ def test_feedback_reaches_the_coder():
 def _run_tests():
     tests = [
         ("pair converges in two rounds", test_pair_converges_in_two_rounds),
-        ("history records both agents", test_history_records_both_agents),
+        ("history records A2A envelopes", test_history_records_a2a_envelopes),
         ("never-approving reviewer stops at budget", test_reviewer_that_never_approves),
         ("first-try approval takes one round", test_first_try_approval),
         ("feedback reaches the coder", test_feedback_reaches_the_coder),
@@ -208,9 +228,9 @@ def _run_tests():
 _run_tests()
 `,
     hints: [
-      "Each round: build the prompt from the task plus the last feedback, call the coder, append both turns to the history, and stop on APPROVE.",
+      "Each round: build the prompt from the task plus the last feedback, call the coder, append both A2A envelopes to the history, and stop on APPROVE.",
       "The coder's prompt must include the feedback — otherwise it writes the same code every round and the pair never converges.",
-      "Minimal fix: loop while rounds < max_rounds, prompt = task + feedback, append coder and reviewer turns, return approved=True on APPROVE and approved=False after the budget.",
+      "Minimal fix: loop while rounds < max_rounds, prompt = task + feedback, append coder and reviewer envelopes with from/to/kind/text, return approved=True on APPROVE and approved=False after the budget.",
     ],
   },
   bugHunt: {
@@ -224,9 +244,10 @@ _run_tests()
     while rounds < max_rounds:
         rounds += 1
         code = coder(task)
-        history.append({"role": "coder", "text": code})
+        history.append({"from": "coder", "to": "reviewer", "kind": "code", "text": code})
         reply = reviewer(code)
-        history.append({"role": "reviewer", "text": reply})
+        kind = "approval" if reply == "APPROVE" else "feedback"
+        history.append({"from": "reviewer", "to": "coder", "kind": kind, "text": reply})
         if reply == "APPROVE":
             return {"code": code, "approved": True, "rounds": rounds, "history": history}
         feedback = reply
@@ -241,9 +262,10 @@ _run_tests()
         rounds += 1
         prompt = task if not feedback else task + "\n" + feedback
         code = coder(prompt)
-        history.append({"role": "coder", "text": code})
+        history.append({"from": "coder", "to": "reviewer", "kind": "code", "text": code})
         reply = reviewer(code)
-        history.append({"role": "reviewer", "text": reply})
+        kind = "approval" if reply == "APPROVE" else "feedback"
+        history.append({"from": "reviewer", "to": "coder", "kind": kind, "text": reply})
         if reply == "APPROVE":
             return {"code": code, "approved": True, "rounds": rounds, "history": history}
         feedback = reply
@@ -332,6 +354,17 @@ _run_tests()
       explain: "The loop only improves the code if the reviewer's feedback is in the coder's next prompt.",
     },
     {
+      question: "What does an A2A envelope carry?",
+      options: [
+        "Only the message text",
+        "Who sent it, who it is for, what kind it is, and the content",
+        "The model weights",
+        "The round number only",
+      ],
+      answer: 1,
+      explain: "The from/to/kind/text envelope makes messages routable: a supervisor can tell a code delivery from an approval without reading the text.",
+    },
+    {
       question: "What is the shared state of a multi-agent conversation?",
       options: [
         "The message history both agents read and append to",
@@ -340,7 +373,7 @@ _run_tests()
         "The reviewer's checklist",
       ],
       answer: 0,
-      explain: "The history is the state: every reply is appended, and the next agent reads the whole conversation.",
+      explain: "The history is the state: every envelope is appended, and the next agent reads the whole conversation.",
     },
     {
       question: "When should a coder/reviewer loop stop?",
@@ -352,17 +385,6 @@ _run_tests()
       ],
       answer: 1,
       explain: "APPROVE is the good exit; the round budget is the safety exit for a pair that cannot agree.",
-    },
-    {
-      question: "A reviewer always asks for one more small change and the coder always complies. What is this?",
-      options: [
-        "Good collaboration",
-        "A polite loop — it needs a round budget and a reviewer that approves correct code",
-        "A bug in the coder",
-        "A sign the task is too easy",
-      ],
-      answer: 1,
-      explain: "Endless small improvements burn model calls. The budget stops the loop; the reviewer must approve when the code is right.",
     },
     {
       question: "A pair burns all three rounds and never approves, although the reviewer is right. What is the most likely bug?",

@@ -27,8 +27,8 @@ export function DaysList() {
         <div>
           <h1 className="text-xl font-medium text-ink">Days</h1>
           <p className="mt-1 text-sm text-ink2">
-            All 100 days from the {active.name} outline. Days 1–10 have full lessons, code and
-            quizzes; the rest are outline titles until their content is written. You can read
+            All {active.days.length} days from the {active.name} outline. Every content day has
+            a full lesson, code and quiz; buffer days are catch-up by design. You can read
             ahead — completion unlocks in order.
           </p>
         </div>

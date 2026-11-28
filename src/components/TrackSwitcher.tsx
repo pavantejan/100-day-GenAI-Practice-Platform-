@@ -14,7 +14,7 @@ export function TrackSwitcher({ compact = false }: { compact?: boolean }) {
     <div
       role="group"
       aria-label="Track"
-      className="flex rounded-lg border border-line bg-raised p-0.5"
+      className="flex flex-wrap rounded-lg border border-line bg-raised p-0.5"
     >
       {TRACK_IDS.map((id) => {
         const track = TRACKS[id];

@@ -4,27 +4,35 @@
  * the buggy bug-hunt starter must fail at least one test, and the
  * challenge starter must not pass (it raises NotImplementedError).
  *
- * Usage: node scripts/verify-content.mjs [day01 day02 ... | iday01 iday02 ...]
- * GenAI days are day01..day10; interview-track days are iday01..iday10.
+ * Usage: node scripts/verify-content.mjs [day01 day02 ... | iday01 iday02 ... | sday01 ... | gday01 ...]
+ * GenAI days are day01..day10; interview-track days are iday01..iday10;
+ * system-design days are sday01..; genai-interview days are gday01...
  * Exit code is non-zero when any check fails.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const dir = new URL("../src/content", import.meta.url).pathname;
 const wanted = process.argv.slice(2);
+function subdirFiles(sub, prefix) {
+  const d = join(dir, sub);
+  if (!existsSync(d)) return [];
+  return readdirSync(d)
+    .filter((f) => /^day\d{2}\.ts$/.test(f))
+    .sort()
+    .map((f) => join(sub, f));
+}
 const files = [
   ...readdirSync(dir)
     .filter((f) => /^day\d{2}\.ts$/.test(f))
     .sort()
     .map((f) => f),
-  ...readdirSync(join(dir, "interview"))
-    .filter((f) => /^day\d{2}\.ts$/.test(f))
-    .sort()
-    .map((f) => join("interview", f)),
-].filter((f) => wanted.length === 0 || wanted.includes(f.replace(".ts", "").replace("interview/day", "iday")));
+  ...subdirFiles("interview", "iday"),
+  ...subdirFiles("sysdesign", "sday"),
+  ...subdirFiles("genai-interview", "gday"),
+].filter((f) => wanted.length === 0 || wanted.includes(f.replace(".ts", "").replace("genai-interview/day", "gday").replace("sysdesign/day", "sday").replace("interview/day", "iday")));
 
 function extractBlocks(text) {
   const blocks = {};

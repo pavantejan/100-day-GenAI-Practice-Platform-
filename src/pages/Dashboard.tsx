@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { ArrowRight, Award, CalendarCheck, Flame, Zap } from "lucide-react";
 import { useProgress } from "../progress/ProgressContext";
-import { TRACKS } from "../content/tracks";
+import { TRACKS, TOTAL_COMPLETABLE_DAYS, nextTrack } from "../content/tracks";
 import { getDay, trackDays, trackPhases } from "../content";
 import { isDayComplete, XP } from "../engine/rules";
 import { StatCard } from "../components/StatCard";
@@ -13,13 +13,14 @@ export function Dashboard() {
   const progress = useProgress();
   const { xp, level, intoLevel, streak, completedDays, completedDaysByTrack, nextDay } = progress;
   const track = progress.activeTrack;
-  const otherTrack = track === "genai" ? "interview" : "genai";
+  const otherTrack = nextTrack(track);
   const active = TRACKS[track];
   const other = TRACKS[otherTrack];
-  const nextMeta = nextDay <= 100 ? progress.dayMeta(nextDay) : null;
-  const nextContent = nextDay <= 100 ? getDay(track, nextDay) : null;
+  const totalDays = active.days.length;
+  const nextMeta = nextDay <= totalDays ? progress.dayMeta(nextDay) : null;
+  const nextContent = nextDay <= totalDays ? getDay(track, nextDay) : null;
   const otherNextDay = progress.nextDayByTrack[otherTrack];
-  const otherNextMeta = otherNextDay <= 100 ? other.days[otherNextDay - 1] : null;
+  const otherNextMeta = otherNextDay <= other.days.length ? other.days[otherNextDay - 1] : null;
   const days = trackDays(track);
   const phases = trackPhases(track);
 
@@ -35,9 +36,9 @@ export function Dashboard() {
         <div>
           <h1 className="text-xl font-medium text-ink">Dashboard</h1>
           <p className="mt-1 text-sm text-ink2">
-            {nextDay <= 100
-              ? `Day ${nextDay} of 100 is next in ${active.name}.`
-              : `All 100 days complete in ${active.name}.`}
+            {nextDay <= totalDays
+              ? `Day ${nextDay} of ${totalDays} is next in ${active.name}.`
+              : `All ${totalDays} days complete in ${active.name}.`}
           </p>
         </div>
         <TrackSwitcher />
@@ -47,7 +48,7 @@ export function Dashboard() {
         <StatCard label="Streak" value={`${streak} ${streak === 1 ? "day" : "days"}`} sub="Program days, Mon–Fri, either track" icon={Flame} />
         <StatCard label="Total XP" value={String(xp)} sub={`${intoLevel} of ${XP.levelSize} XP to level ${level + 1}`} icon={Zap} />
         <StatCard label="Level" value={String(level)} sub={`Level ${level + 1} at ${XP.levelSize * level} XP`} icon={Award} />
-        <StatCard label="Days complete" value={`${completedDays} / 190`} sub={`GenAI ${completedDaysByTrack.genai} · Interview ${completedDaysByTrack.interview}`} icon={CalendarCheck} />
+        <StatCard label="Days complete" value={`${completedDays} / ${TOTAL_COMPLETABLE_DAYS}`} sub={`GenAI ${completedDaysByTrack.genai} · Interview ${completedDaysByTrack.interview} · System Design ${completedDaysByTrack.sysdesign} · GenAI Interview ${completedDaysByTrack["genai-interview"]}`} icon={CalendarCheck} />
       </div>
 
       {nextMeta && (
@@ -87,10 +88,10 @@ export function Dashboard() {
             <p className="text-xs text-ink3">{other.name} track</p>
             <h2 className="mt-1 text-lg font-medium text-ink">{other.tagline}</h2>
             <p className="mt-1 text-sm text-ink2">
-              {completedDaysByTrack[otherTrack]} of 100 days complete
+              {completedDaysByTrack[otherTrack]} of {other.days.length} days complete
               {otherNextMeta
                 ? ` · next is Day ${otherNextMeta.day}: ${otherNextMeta.title}`
-                : " · all 100 days complete."}
+                : ` · all ${other.days.length} days complete.`}
             </p>
           </div>
           <button
@@ -105,7 +106,7 @@ export function Dashboard() {
       </Card>
 
       <Card className="p-5">
-        <h2 className="text-sm font-medium text-ink">100 days — {active.name}</h2>
+        <h2 className="text-sm font-medium text-ink">{active.days.length} days — {active.name}</h2>
         <p className="mt-1 text-xs text-ink3">
           One square per day. Click a square to open that day.
         </p>

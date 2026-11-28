@@ -57,6 +57,11 @@ export function emptyProgress(): ProgressState {
   return {
     version: 2,
     startedAt: new Date().toISOString(),
-    tracks: { genai: emptyTrackProgress(), interview: emptyTrackProgress() },
+    tracks: {
+      genai: emptyTrackProgress(),
+      interview: emptyTrackProgress(),
+      sysdesign: emptyTrackProgress(),
+      "genai-interview": emptyTrackProgress(),
+    },
   };
 }

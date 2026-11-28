@@ -5,8 +5,8 @@ import { useProgress } from "../progress/ProgressContext";
 import { isDayComplete } from "../engine/rules";
 
 /**
- * The 100-day heatmap — the dashboard's one rich moment.
- * 20 columns (weeks) x 5 rows (Mon–Fri), days read top to bottom.
+ * The heatmap — the dashboard's one rich moment.
+ * One square per day (5 rows = Mon–Fri, weeks as columns).
  * Shows one track's days; the dashboard passes the active track.
  */
 export function Heatmap({ track }: { track: TrackId }) {
@@ -20,7 +20,7 @@ export function Heatmap({ track }: { track: TrackId }) {
       <div
         className="grid grid-flow-col grid-rows-5 gap-[3px]"
         role="img"
-        aria-label={`Progress across all 100 days of ${TRACKS[track].name}`}
+        aria-label={`Progress across all ${TRACKS[track].days.length} days of ${TRACKS[track].name}`}
       >
         {metas.map((meta) => {
           const dp = days[String(meta.day)];

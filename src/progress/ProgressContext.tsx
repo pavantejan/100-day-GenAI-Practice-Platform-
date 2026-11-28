@@ -12,7 +12,7 @@ import type { DayProgress, ExerciseProgress, ProgressState } from "./types";
 import { loadActiveTrack, localProgressStore, saveActiveTrack } from "./localStore";
 import { computeStreak } from "../engine/streak";
 import { isDayComplete, levelFor, totalXp } from "../engine/rules";
-import { TRACKS } from "../content/tracks";
+import { TRACKS, TRACK_IDS } from "../content/tracks";
 import type { TrackId } from "../content/tracks";
 import type { DayMeta } from "../content/types";
 
@@ -23,20 +23,20 @@ interface ProgressApi {
   /** the track the UI is showing; routes resolve against it */
   activeTrack: TrackId;
   setActiveTrack: (track: TrackId) => void;
-  /** active track's per-day records (state.tracks holds both tracks) */
+  /** active track's per-day records (state.tracks holds all four tracks) */
   days: Record<string, DayProgress>;
   drafts: Record<string, string>;
-  /** total XP, global across both tracks */
+  /** total XP, global across all four tracks */
   xp: number;
   level: number;
   intoLevel: number;
-  /** merged streak: a program day counts when it is complete in either track */
+  /** merged streak: a program day counts when it is complete in any track */
   streak: number;
   freezesBanked: number;
-  /** completed non-buffer days, both tracks together (0–190) */
+  /** completed non-buffer days, all four tracks together (0–361) */
   completedDays: number;
   completedDaysByTrack: Record<TrackId, number>;
-  /** first incomplete non-buffer day in the active track (1–100), or 101 when done */
+  /** first incomplete non-buffer day in the active track (1–100, or 1–80 for GenAI Interview), or 101 when done */
   nextDay: number;
   nextDayByTrack: Record<TrackId, number>;
   dayMeta: (day: number) => DayMeta;
@@ -85,17 +85,24 @@ function withExercise(
   };
 }
 
-/** Merge two tracks' day records for the streak: a day counts when it is complete in either track. */
+/** Merge all tracks' day records for the streak: a day counts when it is complete in any track. */
 function mergedDays(state: ProgressState): Record<string, DayProgress> {
   const merged: Record<string, DayProgress> = {};
   for (let day = 1; day <= 100; day += 1) {
     const key = String(day);
     const kind = TRACKS.genai.days[day - 1].kind;
-    const g = state.tracks.genai.days[key];
-    const i = state.tracks.interview.days[key];
-    if (isDayComplete(g, kind)) merged[key] = g;
-    else if (isDayComplete(i, kind)) merged[key] = i;
-    else if (g ?? i) merged[key] = (g ?? i) as DayProgress;
+    let complete: DayProgress | undefined;
+    let any: DayProgress | undefined;
+    for (const t of TRACK_IDS) {
+      const dp = state.tracks[t].days[key];
+      if (dp) any ??= dp;
+      if (dp && isDayComplete(dp, kind)) {
+        complete = dp;
+        break;
+      }
+    }
+    if (complete) merged[key] = complete;
+    else if (any) merged[key] = any;
   }
   return merged;
 }
@@ -136,20 +143,21 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const api = useMemo<ProgressApi>(() => {
-    const xp = totalXp(state.tracks.genai.days, "genai") + totalXp(state.tracks.interview.days, "interview");
+    const xp = TRACK_IDS.reduce(
+      (sum, t) => sum + totalXp(state.tracks[t].days, t),
+      0,
+    );
     const { level, intoLevel } = levelFor(xp);
-    // Both tracks share the same day structure (content 1–16, exam 17,
+    // All tracks share the same day structure (content 1–16, exam 17,
     // capstone 18–19, buffer 20 per phase), so the genai metas define
     // the program-day sequence for the merged streak.
     const streakInfo = computeStreak(mergedDays(state), TRACKS.genai.days);
-    const completedDaysByTrack: Record<TrackId, number> = {
-      genai: countCompleted(state, "genai"),
-      interview: countCompleted(state, "interview"),
-    };
-    const nextDayByTrack: Record<TrackId, number> = {
-      genai: nextIncomplete(state, "genai"),
-      interview: nextIncomplete(state, "interview"),
-    };
+    const completedDaysByTrack = Object.fromEntries(
+      TRACK_IDS.map((t) => [t, countCompleted(state, t)]),
+    ) as Record<TrackId, number>;
+    const nextDayByTrack = Object.fromEntries(
+      TRACK_IDS.map((t) => [t, nextIncomplete(state, t)]),
+    ) as Record<TrackId, number>;
     // activeTrack is a useMemo dependency, so this recomputes on switch.
     // Mutators below use trackRef instead: they run outside render and
     // must see the latest track even before a re-render.
@@ -165,7 +173,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       intoLevel,
       streak: streakInfo.streak,
       freezesBanked: streakInfo.freezesBanked,
-      completedDays: completedDaysByTrack.genai + completedDaysByTrack.interview,
+      completedDays: TRACK_IDS.reduce((n, t) => n + completedDaysByTrack[t], 0),
       completedDaysByTrack,
       nextDay: nextDayByTrack[track],
       nextDayByTrack,

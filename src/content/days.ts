@@ -2,10 +2,10 @@ import type { DayMeta } from "./types";
 
 /**
  * The 100-day index — every title and concept is from the curriculum
- * outline (the single source of truth). Days 1–10 have full content in
- * day01.ts … day10.ts; days 11–100 are titles only until written.
- * kind: content days 1–16 per phase, exam day 17, capstone 18–19,
- * buffer day 20. Phase 5 ends with the final demo on day 100.
+ * outline (the single source of truth). All 100 days have full content
+ * in day01.ts … day99.ts (buffer days 20/40/60/80/100 have no file, by
+ * design). kind: content days 1–16 per phase, exam day 17, capstone
+ * 18–19, buffer day 20. Phase 5 ends with the final demo on day 100.
  */
 export const ALL_DAYS: DayMeta[] = [
   // Phase 1 — Foundations, Deepened
@@ -21,7 +21,7 @@ export const ALL_DAYS: DayMeta[] = [
   { day: 10, phase: 1, kind: "content", title: "Python: typing and dataclasses", concept: "A typed, validated LLM client wrapper" },
   { day: 11, phase: 1, kind: "content", title: "Python: testing with pytest", concept: "A full test suite for a text chunker" },
   { day: 12, phase: 1, kind: "content", title: "Cost and latency", concept: "Token counter and per-query cost estimator" },
-  { day: 13, phase: 1, kind: "content", title: "LLM APIs in production", concept: "Resilient client: timeouts and fallback model" },
+  { day: 13, phase: 1, kind: "content", title: "Azure OpenAI in production: Foundry, AI Search, Document Intelligence", concept: "Ship a resilient client on Azure: Foundry models, AI Search retrieval, Document Intelligence ingestion" },
   { day: 14, phase: 1, kind: "content", title: "Debugging: tracebacks, logging, repro cases", concept: "Instrument a failing pipeline, find the root cause" },
   { day: 15, phase: 1, kind: "content", title: "Git and code review habits", concept: "Review a simulated PR diff, find 3 real issues" },
   { day: 16, phase: 1, kind: "content", title: "Capstone prep", concept: "Design doc for the semantic search engine" },
@@ -34,7 +34,7 @@ export const ALL_DAYS: DayMeta[] = [
   { day: 22, phase: 2, kind: "content", title: "Embedding models compared", concept: "Benchmark embeddings on a retrieval task" },
   { day: 23, phase: 2, kind: "content", title: "Vector DBs and HNSW intuition", concept: "Brute-force ANN, then a minimal HNSW-lite" },
   { day: 24, phase: 2, kind: "content", title: "Hybrid search and reciprocal rank fusion", concept: "BM25 plus RRF fusion" },
-  { day: 25, phase: 2, kind: "content", title: "Rerankers", concept: "Rerank top-50 to top-5, measure precision gain" },
+  { day: 25, phase: 2, kind: "content", title: "Late interaction: ColBERT and rerankers", concept: "ColBERT late interaction, then rerank top-50 to top-5" },
   { day: 26, phase: 2, kind: "content", title: "Metadata filtering and access control", concept: "Filtered search with per-role document visibility" },
   { day: 27, phase: 2, kind: "content", title: "Query transformation", concept: "Multi-query, HyDE and step-back" },
   { day: 28, phase: 2, kind: "content", title: "RAG prompt construction", concept: "Context packer with token budget and citations" },
@@ -43,7 +43,7 @@ export const ALL_DAYS: DayMeta[] = [
   { day: 31, phase: 2, kind: "content", title: "Building an eval set", concept: "A 30-question golden set for a corpus" },
   { day: 32, phase: 2, kind: "content", title: "Metrics: faithfulness, context precision and recall", concept: "Implement faithfulness scoring by hand" },
   { day: 33, phase: 2, kind: "content", title: "Caching: exact and semantic cache", concept: "Semantic cache with a similarity threshold" },
-  { day: 34, phase: 2, kind: "content", title: "Streaming responses and UX", concept: "SSE streaming endpoint for RAG answers" },
+  { day: 34, phase: 2, kind: "content", title: "GraphRAG: graphs over chunks", concept: "Build a knowledge graph over chunks, retrieve over it" },
   { day: 35, phase: 2, kind: "content", title: "Copilot Studio vs custom RAG", concept: "Decision matrix and justification" },
   { day: 36, phase: 2, kind: "content", title: "Capstone prep", concept: "Design doc for the RAG API" },
   { day: 37, phase: 2, kind: "exam", title: "Review and phase exam", concept: "Timed, no AI help" },
@@ -59,10 +59,10 @@ export const ALL_DAYS: DayMeta[] = [
   { day: 46, phase: 3, kind: "content", title: "Agent memory", concept: "Memory layer with summarisation on overflow" },
   { day: 47, phase: 3, kind: "content", title: "Planning: decomposition and self-reflection", concept: "Self-critique loop that improves its own answer" },
   { day: 48, phase: 3, kind: "content", title: "MCP: servers, tools, resources", concept: "An MCP server exposing 2 tools" },
-  { day: 49, phase: 3, kind: "content", title: "AutoGen: multi-agent conversations", concept: "Coder and reviewer agent pair solving a task" },
+  { day: 49, phase: 3, kind: "content", title: "MAF: multi-agent conversations", concept: "Coder and reviewer agent pair in the Microsoft Agent Framework" },
   { day: 50, phase: 3, kind: "content", title: "Agent evals", concept: "Score agent runs on a 5-task benchmark" },
   { day: 51, phase: 3, kind: "content", title: "Guardrails in agents", concept: "Step budget and allowlisted tools" },
-  { day: 52, phase: 3, kind: "content", title: "Structured agents", concept: "An agent that only emits validated JSON actions" },
+  { day: 52, phase: 3, kind: "content", title: "Text-to-SQL agents", concept: "An agent that turns questions into safe, validated SQL" },
   { day: 53, phase: 3, kind: "content", title: "Async agents and concurrency", concept: "Parallel tool calls with timeout handling" },
   { day: 54, phase: 3, kind: "content", title: "Debugging agents: tracing", concept: "Add tracing to an agent, diagnose a loop" },
   { day: 55, phase: 3, kind: "content", title: "Cost control in agents", concept: "Per-run token budget with graceful degradation" },
@@ -78,14 +78,14 @@ export const ALL_DAYS: DayMeta[] = [
   { day: 64, phase: 4, kind: "content", title: "A/B testing LLM changes", concept: "A/B harness for two prompts, significance check" },
   { day: 65, phase: 4, kind: "content", title: "Guardrails: input and output filtering, PII redaction", concept: "PII redactor and output filter pipeline" },
   { day: 66, phase: 4, kind: "content", title: "Prompt injection: attack taxonomy and defences", concept: "Attack your own RAG app, then defend it" },
-  { day: 67, phase: 4, kind: "content", title: "Red-teaming: adversarial testing", concept: "20 adversarial prompts, measure break rate" },
+  { day: 67, phase: 4, kind: "content", title: "OWASP LLM Top 10", concept: "Map the Top 10 to your app, then red-team it" },
   { day: 68, phase: 4, kind: "content", title: "Hallucination detection", concept: "Self-consistency scorer for answers" },
   { day: 69, phase: 4, kind: "content", title: "Fine-tuning vs RAG: decision framework", concept: "Decision doc for 3 real scenarios" },
   { day: 70, phase: 4, kind: "content", title: "LoRA and QLoRA", concept: "Fine-tune a small model, measure the delta" },
   { day: 71, phase: 4, kind: "content", title: "Quantisation: INT8 and INT4, GGUF", concept: "Quantise a model, measure quality vs size" },
   { day: 72, phase: 4, kind: "content", title: "RLHF and DPO concepts", concept: "Implement DPO loss on toy preference data" },
   { day: 73, phase: 4, kind: "content", title: "Dataset curation for fine-tuning", concept: "A clean 500-example fine-tuning set" },
-  { day: 74, phase: 4, kind: "content", title: "Model evaluation after fine-tuning", concept: "Before and after metrics report" },
+  { day: 74, phase: 4, kind: "content", title: "Distillation: teach a small model", concept: "Distil a big model into a small one, measure the delta" },
   { day: 75, phase: 4, kind: "content", title: "Responsible AI: bias, privacy, compliance", concept: "Compliance checklist for a GenAI feature" },
   { day: 76, phase: 4, kind: "content", title: "Capstone prep", concept: "Design doc for the eval suite" },
   { day: 77, phase: 4, kind: "exam", title: "Review and phase exam", concept: "Timed, no AI help" },
@@ -100,11 +100,11 @@ export const ALL_DAYS: DayMeta[] = [
   { day: 85, phase: 5, kind: "content", title: "Observability: logging, tracing, metrics", concept: "Instrument an app, build a latency dashboard" },
   { day: 86, phase: 5, kind: "content", title: "Cost engineering", concept: "Model router, cheap model first, escalate" },
   { day: 87, phase: 5, kind: "content", title: "Background jobs and queues", concept: "Async job queue for long-running indexing" },
-  { day: 88, phase: 5, kind: "content", title: "Database design for GenAI apps", concept: "Schema for conversations, vectors and evals" },
+  { day: 88, phase: 5, kind: "content", title: "Postgres and pgvector: hybrid search in one database", concept: "Schema for conversations, vectors and evals, hybrid search in Postgres" },
   { day: 89, phase: 5, kind: "content", title: "Auth and security", concept: "Per-user retrieval filtering, no cross-user leaks" },
   { day: 90, phase: 5, kind: "content", title: "CI/CD for GenAI", concept: "Pipeline that blocks deploy on eval regression" },
-  { day: 91, phase: 5, kind: "content", title: "Deployment: containers, health checks, rollbacks", concept: "Dockerise, health checks, rollback plan" },
-  { day: 92, phase: 5, kind: "content", title: "Scaling: replicas, load balancing, async workers", concept: "Load-test and fix the bottleneck" },
+  { day: 91, phase: 5, kind: "content", title: "Kubernetes for GenAI: deployments, scaling, multi-tenancy", concept: "Deploy on K8s: health checks, rollbacks, tenancy" },
+  { day: 92, phase: 5, kind: "content", title: "Serving LLMs at scale: vLLM, KV cache, speculative decoding", concept: "vLLM, KV cache, batching and the LLM gateway" },
   { day: 93, phase: 5, kind: "content", title: "Incident response", concept: "Diagnose a production incident from logs" },
   { day: 94, phase: 5, kind: "content", title: "System design: RAG platform end-to-end", concept: "Full design doc and diagram" },
   { day: 95, phase: 5, kind: "content", title: "System design: agent platform", concept: "Full design doc and diagram" },

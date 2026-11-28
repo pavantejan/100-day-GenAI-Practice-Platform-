@@ -2,6 +2,7 @@ import { emptyProgress, emptyTrackProgress } from "./types";
 import type { DayProgress, ProgressState, TrackProgress } from "./types";
 import type { ProgressStore } from "./store";
 import { isTrackId } from "../content/tracks";
+import type { TrackId } from "../content/tracks";
 
 const KEY = "hundred-days.progress.v1";
 
@@ -72,6 +73,8 @@ function validateTrack(value: unknown): TrackProgress | null {
  * Accepts version 2 as-is. Accepts version 1 and migrates it: the old
  * flat `{ days, drafts }` becomes the genai track, interview starts
  * empty — existing GenAI progress is never lost.
+ * Tracks added after v2 shipped (sysdesign, genai-interview) start empty
+ * when absent — a missing new key must NEVER reset existing progress.
  */
 export function validateProgress(value: unknown): ProgressState | null {
   if (typeof value !== "object" || value === null) return null;
@@ -84,7 +87,20 @@ export function validateProgress(value: unknown): ProgressState | null {
     const genai = validateTrack(tracks.genai);
     const interview = validateTrack(tracks.interview);
     if (!genai || !interview) return null;
-    return { version: 2, startedAt: v.startedAt, tracks: { genai, interview } };
+    const sysdesign =
+      tracks.sysdesign === undefined
+        ? emptyTrackProgress()
+        : validateTrack(tracks.sysdesign);
+    const genaiInterview =
+      tracks["genai-interview"] === undefined
+        ? emptyTrackProgress()
+        : validateTrack(tracks["genai-interview"]);
+    if (!sysdesign || !genaiInterview) return null;
+    return {
+      version: 2,
+      startedAt: v.startedAt,
+      tracks: { genai, interview, sysdesign, "genai-interview": genaiInterview },
+    };
   }
 
   if (v.version === 1) {
@@ -94,7 +110,12 @@ export function validateProgress(value: unknown): ProgressState | null {
     return {
       version: 2,
       startedAt: v.startedAt,
-      tracks: { genai: { days, drafts }, interview: emptyTrackProgress() },
+      tracks: {
+        genai: { days, drafts },
+        interview: emptyTrackProgress(),
+        sysdesign: emptyTrackProgress(),
+        "genai-interview": emptyTrackProgress(),
+      },
     };
   }
 
@@ -132,17 +153,17 @@ export const localProgressStore: ProgressStore = {
 /** The active track is a separate, small localStorage value. */
 const TRACK_KEY = "hundred-days.track.v1";
 
-export function loadActiveTrack(): "genai" | "interview" {
+export function loadActiveTrack(): TrackId {
   try {
     const raw = localStorage.getItem(TRACK_KEY);
-    if (raw && isTrackId(JSON.parse(raw))) return raw as "genai" | "interview";
+    if (raw && isTrackId(JSON.parse(raw))) return raw as TrackId;
   } catch {
     // fall through to the default
   }
   return "genai";
 }
 
-export function saveActiveTrack(track: "genai" | "interview"): void {
+export function saveActiveTrack(track: TrackId): void {
   try {
     localStorage.setItem(TRACK_KEY, JSON.stringify(track));
   } catch {

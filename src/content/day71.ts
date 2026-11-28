@@ -22,7 +22,7 @@ w = np.array([0.5, -0.25, 0.125])
 scale = np.max(np.abs(w)) / 127
 q = np.round(w / scale).astype(int)
 print("scale:", round(float(scale), 6))
-print("quantised:", list(q))
+print("quantised:", q.tolist())
 print("back:", np.round(q * scale, 4).tolist())`,
           expectedOutput: "scale: 0.003937\nquantised: [127, -64, 32]\nback: [0.5, -0.252, 0.126]",
         },

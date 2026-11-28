@@ -1,158 +1,225 @@
 import type { DayContent } from "./types";
 
-/** Day 34 — Streaming responses and UX. Verified with scripts/verify-content.mjs. */
+/**
+ * Day 34 — GraphRAG: graphs over chunks.
+ * Verified with scripts/verify-content.mjs (solution passes, buggy fails).
+ * The graph is pure Python dicts — no graph database or library is used.
+ */
 export const day34: DayContent = {
   day: 34,
   phase: 2,
   kind: "content",
-  title: "Streaming responses and UX",
-  concept: "SSE streaming endpoint for RAG answers",
+  title: "GraphRAG: graphs over chunks",
+  concept: "Build a knowledge graph over chunks, retrieve over it",
   minutes: 80,
   sections: [
     {
-      heading: "Users read the first word before the last is written",
-      text: `A RAG answer that arrives all at once after ten seconds feels broken. A RAG answer that starts streaming in half a second feels fast, even if the total time is the same. Streaming is a user-experience feature with a protocol behind it: Server-Sent Events (SSE).
+      heading: "Chunks forget how facts connect",
+      text: `Chunk retrieval answers "what does this chunk say?" — but many questions are about connections. "Which policy covers the refund for a damaged laptop?" needs two facts from two different chunks: the refund policy, and the fact that a laptop is a covered device. A chunk retriever can return both chunks and hope the model connects them, or it can connect them first.
 
-SSE is simple: the server sends lines shaped \`data: <payload>\` followed by a blank line, over a long-lived HTTP response. The client reads each event as it arrives and appends the text to the page. No websockets, no polling, no special client library — just a text stream with a shape.
-
-The generator pattern in Python fits SSE perfectly: a function that yields chunks of the answer one at a time is already a stream. The endpoint's job is to wrap each yielded chunk in the SSE shape and flush it.`,
+GraphRAG connects them first. It reads the chunks, extracts entities (people, products, policies) and relations ("laptop — covered by — refund policy"), and stores them as a graph: nodes are entities, edges are relations. Retrieval then walks the graph from the entities in the question, instead of ranking isolated chunks. The answer comes from a connected subgraph, not from a pile of similar text.`,
       examples: [
         {
-          title: "SSE is lines with a shape",
-          code: String.raw`chunk = "Hello"
-print("data: " + chunk)
-print()
-print("each event is a data line plus a blank line")`,
-          expectedOutput: "data: Hello\n\neach event is a data line plus a blank line",
+          title: "Entities and relations, as data",
+          code: String.raw`graph = {"nodes": ["laptop", "refund policy"], "edges": []}
+
+graph["edges"].append(("laptop", "covered by", "refund policy"))
+print(graph["nodes"])
+print(graph["edges"])`,
+          expectedOutput: "['laptop', 'refund policy']\n[('laptop', 'covered by', 'refund policy')]",
         },
         {
-          title: "A generator is already a stream",
-          code: String.raw`def tokens():
-    yield "The "
-    yield "refund "
-    yield "window."
+          title: "Extract the entities you already know",
+          code: String.raw`KNOWN = ["laptop", "refund policy", "warranty"]
 
-print("".join(tokens()))`,
-          expectedOutput: "The refund window.",
+
+def extract_entities(text):
+    lowered = text.lower()
+    return [e for e in KNOWN if e in lowered]
+
+
+print(extract_entities("The laptop warranty covers repairs."))
+print(extract_entities("Shipping is fast."))`,
+          expectedOutput: "['laptop', 'warranty']\n[]",
         },
       ],
     },
     {
-      heading: "Streaming, backpressure and the done event",
-      text: `Three details make streaming robust. First, the stream ends with an explicit event — usually \`data: [DONE]\` — so the client knows the answer is complete and can stop waiting. Second, the server must flush after every event; a buffered stream that arrives all at once is not streaming. Third, backpressure: if the client is slow, the server should slow down rather than buffer an unbounded queue in memory.
+      heading: "Retrieve by walking the graph",
+      text: `Graph retrieval starts from the entities in the question and walks outward. One hop finds directly related entities; two hops find the neighbours of the neighbours — the policy that covers the device that the question names. Each hop adds context, and each hop also adds noise, so two hops is the usual depth: far enough to connect facts, close enough to stay relevant.
 
-Errors mid-stream need a shape too: send an error event and close the stream, rather than leaving the client hanging on a half-answer. And never stream a citation the model has not finished — a half-written "[1" is worse than a late "[1]".
-
-> Why it matters in production: streaming changes what users tolerate. A 10-second answer that streams feels like 1 second; a 10-second answer that does not feels like a failure. It also changes cost accounting: a user who abandons a stream mid-way still consumed the tokens already sent.`,
+The retrieved subgraph is then turned back into text for the model: one line per edge — "laptop — covered by — refund policy" — plus the source chunk each edge came from. The model reads connected facts with their provenance attached, which is exactly what a chunk list cannot give it.`,
       examples: [
         {
-          title: "The done event ends the stream",
-          code: String.raw`events = ["data: The \n\n", "data: refund\n\n", "data: [DONE]\n\n"]
-for event in events:
-    print(repr(event))`,
-          expectedOutput: "'data: The \\n\\n'\n'data: refund\\n\\n'\n'data: [DONE]\\n\\n'",
+          title: "Neighbours, one hop out",
+          code: String.raw`edges = [
+    ("laptop", "covered by", "refund policy"),
+    ("laptop", "has", "warranty"),
+    ("phone", "covered by", "refund policy"),
+]
+
+
+def neighbours(node, edges):
+    return [b for a, rel, b in edges if a == node]
+
+
+print(neighbours("laptop", edges))`,
+          expectedOutput: "['refund policy', 'warranty']",
         },
         {
-          title: "Parse SSE back into text",
-          code: String.raw`events = ["data: The ", "data: refund"]
-text = "".join(e.replace("data: ", "") for e in events)
-print(text)`,
-          expectedOutput: "The refund",
+          title: "Two hops reach the policy's neighbours",
+          code: String.raw`edges = [
+    ("laptop", "covered by", "refund policy"),
+    ("refund policy", "allows", "30-day returns"),
+    ("phone", "covered by", "refund policy"),
+]
+
+
+def walk(start, edges, depth=2):
+    seen = [start]
+    frontier = [start]
+    for _ in range(depth):
+        nxt = []
+        for node in frontier:
+            for a, rel, b in edges:
+                if a == node and b not in seen:
+                    seen.append(b)
+                    nxt.append(b)
+        frontier = nxt
+    return seen
+
+
+print(walk("laptop", edges))`,
+          expectedOutput: "['laptop', 'refund policy', '30-day returns']",
         },
       ],
     },
     {
-      heading: "What streaming does not fix",
-      text: `Streaming does not make generation faster — it makes waiting feel shorter. The first token still depends on retrieval, reranking and the model's time-to-first-token, so the biggest streaming win is often upstream: faster retrieval, a smaller rerank set, a model with lower latency to first token.
+      heading: "When a graph helps, and when it does not",
+      text: `A graph helps when the question is relational: "which policy covers X?", "who approved Y?", "what depends on Z?" — questions where the answer is a path between entities. It helps less for "what does the document say about refunds?", where a plain chunk retriever is simpler and just as good.
 
-Test streaming with a slow client, not just a fast one. A client that cannot keep up will buffer, and the buffer is where memory grows.`,
+The cost is real: extraction is an LLM call per chunk, the graph needs updating when documents change, and a stale edge is worse than a missing chunk because it looks authoritative. Build the graph where the questions are relational, keep plain chunk retrieval for everything else, and let the two retrievers feed the same generator.
+
+> Why it matters in production: GraphRAG is not a replacement for RAG — it is a second retriever for the questions chunk retrieval answers badly. The skill is knowing which questions those are, and wiring the graph in only for them.`,
       examples: [
         {
-          title: "Time to first token matters most",
-          code: String.raw`retrieval_ms = 300
-first_token_ms = 500
-print("user waits", retrieval_ms + first_token_ms, "ms before the first word")`,
-          expectedOutput: "user waits 800 ms before the first word",
+          title: "Edges become answer context",
+          code: String.raw`edges = [("laptop", "covered by", "refund policy")]
+lines = [a + " — " + rel + " — " + b for a, rel, b in edges]
+print(lines[0])`,
+          expectedOutput: "laptop — covered by — refund policy",
         },
       ],
     },
   ],
   challenge: {
-    title: "SSE streaming endpoint for RAG answers",
-    prompt: `Implement \`stream_answer\`, \`parse_sse\` and \`collect_answer\`. \`stream_answer(answer, chunk_words=3)\` is a generator yielding SSE events: it splits the answer into groups of chunk_words words and yields "data: <group>\\n\\n" per group, then "data: [DONE]\\n\\n". \`parse_sse(events)\` joins the payloads of "data: " lines, skipping the [DONE] event, and returns the joined text. \`collect_answer(answer, chunk_words=3)\` streams then parses, returning the reconstructed answer.`,
-    starter: String.raw`def stream_answer(answer, chunk_words=3):
-    """Generator yielding SSE events for the answer, grouped by
-    chunk_words words, then a [DONE] event."""
-    raise NotImplementedError("stream_answer is not implemented yet")
+    title: "Build a knowledge graph and retrieve over it",
+    prompt: `Implement \`extract_entities\`, \`add_edge\`, \`neighbours\` and \`retrieve_subgraph\`. \`extract_entities(text, known)\` returns the known entities that appear in the text (lowercase match, in the order given by \`known\`). \`add_edge(graph, a, rel, b)\` appends the triple to graph["edges"] and adds both entities to graph["nodes"] if missing. \`neighbours(graph, node)\` returns the entities one hop out from \`node\`. \`retrieve_subgraph(graph, start, depth=2)\` returns the entities reached within \`depth\` hops, starting with \`start\` itself, in first-seen order.`,
+    starter: String.raw`def extract_entities(text, known):
+    """Known entities that appear in text (case-insensitive),
+    in the order they appear in known."""
+    raise NotImplementedError("extract_entities is not implemented yet")
 
 
-def parse_sse(events):
-    """Join the payloads of 'data: ' lines, skipping [DONE]."""
-    raise NotImplementedError("parse_sse is not implemented yet")
+def add_edge(graph, a, rel, b):
+    """Add the triple (a, rel, b) to graph["edges"], adding
+    a and b to graph["nodes"] when missing."""
+    raise NotImplementedError("add_edge is not implemented yet")
 
 
-def collect_answer(answer, chunk_words=3):
-    """Stream the answer and parse it back. Returns the answer
-    text reconstructed from the events."""
-    raise NotImplementedError("collect_answer is not implemented yet")
+def neighbours(graph, node):
+    """Entities one hop out from node (the b side of edges
+    that start at node), in edge order."""
+    raise NotImplementedError("neighbours is not implemented yet")
+
+
+def retrieve_subgraph(graph, start, depth=2):
+    """Breadth-first walk from start, up to depth hops.
+    Returns entities in first-seen order, start first."""
+    raise NotImplementedError("retrieve_subgraph is not implemented yet")
 `,
-    solution: String.raw`def stream_answer(answer, chunk_words=3):
-    """Generator yielding SSE events for the answer, grouped by
-    chunk_words words, then a [DONE] event."""
-    words = answer.split()
-    for i in range(0, len(words), chunk_words):
-        group = " ".join(words[i:i + chunk_words])
-        yield "data: " + group + "\n\n"
-    yield "data: [DONE]\n\n"
+    solution: String.raw`def extract_entities(text, known):
+    """Known entities that appear in text (case-insensitive),
+    in the order they appear in known."""
+    lowered = text.lower()
+    return [e for e in known if e.lower() in lowered]
 
 
-def parse_sse(events):
-    """Join the payloads of 'data: ' lines, skipping [DONE]."""
-    parts = []
-    for event in events:
-        for line in event.split("\n"):
-            if line.startswith("data: "):
-                payload = line[len("data: "):]
-                if payload == "[DONE]":
-                    continue
-                parts.append(payload)
-    return " ".join(parts)
+def add_edge(graph, a, rel, b):
+    """Add the triple (a, rel, b) to graph["edges"], adding
+    a and b to graph["nodes"] if missing."""
+    if a not in graph["nodes"]:
+        graph["nodes"].append(a)
+    if b not in graph["nodes"]:
+        graph["nodes"].append(b)
+    graph["edges"].append((a, rel, b))
 
 
-def collect_answer(answer, chunk_words=3):
-    """Stream the answer and parse it back. Returns the answer
-    text reconstructed from the events."""
-    return parse_sse(list(stream_answer(answer, chunk_words)))
+def neighbours(graph, node):
+    """Entities one hop out from node (the b side of edges
+    that start at node), in edge order."""
+    return [b for a, rel, b in graph["edges"] if a == node]
+
+
+def retrieve_subgraph(graph, start, depth=2):
+    """Breadth-first walk from start, up to depth hops.
+    Returns entities in first-seen order, start first."""
+    seen = [start]
+    frontier = [start]
+    for _ in range(depth):
+        nxt = []
+        for node in frontier:
+            for nb in neighbours(graph, node):
+                if nb not in seen:
+                    seen.append(nb)
+                    nxt.append(nb)
+        frontier = nxt
+    return seen
 `,
-    tests: String.raw`def test_stream_shape():
-    events = list(stream_answer("one two three four five", chunk_words=2))
-    assert events[0] == "data: one two\n\n"
-    assert events[1] == "data: three four\n\n"
-    assert events[2] == "data: five\n\n"
-    assert events[3] == "data: [DONE]\n\n"
+    tests: String.raw`def make_graph():
+    graph = {"nodes": [], "edges": []}
+    add_edge(graph, "laptop", "covered by", "refund policy")
+    add_edge(graph, "laptop", "has", "warranty")
+    add_edge(graph, "refund policy", "allows", "30-day returns")
+    add_edge(graph, "phone", "covered by", "refund policy")
+    return graph
 
 
-def test_parse_skips_done():
-    events = ["data: hello\n\n", "data: world\n\n", "data: [DONE]\n\n"]
-    assert parse_sse(events) == "hello world"
+def test_extract_entities():
+    known = ["laptop", "refund policy", "warranty"]
+    assert extract_entities("The laptop warranty covers repairs.", known) == ["laptop", "warranty"]
+    assert extract_entities("Shipping is fast.", known) == []
+    assert extract_entities("REFUND POLICY applies here.", known) == ["refund policy"]
 
 
-def test_collect_round_trips():
-    answer = "The refund window is thirty days from delivery."
-    assert collect_answer(answer, chunk_words=3) == answer
-    assert collect_answer("", chunk_words=3) == ""
+def test_add_edge_registers_nodes():
+    graph = {"nodes": [], "edges": []}
+    add_edge(graph, "laptop", "covered by", "refund policy")
+    add_edge(graph, "laptop", "has", "warranty")
+    assert graph["nodes"] == ["laptop", "refund policy", "warranty"]
+    assert graph["edges"][0] == ("laptop", "covered by", "refund policy")
 
 
-def test_is_a_generator():
-    import types
-    assert isinstance(stream_answer("hello world"), types.GeneratorType)
+def test_neighbours():
+    graph = make_graph()
+    assert neighbours(graph, "laptop") == ["refund policy", "warranty"]
+    assert neighbours(graph, "phone") == ["refund policy"]
+    assert neighbours(graph, "warranty") == []
+
+
+def test_retrieve_subgraph():
+    graph = make_graph()
+    assert retrieve_subgraph(graph, "laptop", depth=1) == ["laptop", "refund policy", "warranty"]
+    assert retrieve_subgraph(graph, "laptop", depth=2) == ["laptop", "refund policy", "warranty", "30-day returns"]
+    assert retrieve_subgraph(graph, "phone", depth=2) == ["phone", "refund policy", "30-day returns"]
+
 
 def _run_tests():
     tests = [
-        ("stream event shape", test_stream_shape),
-        ("parse skips DONE", test_parse_skips_done),
-        ("collect round-trips", test_collect_round_trips),
-        ("stream is a generator", test_is_a_generator),
+        ("extract finds known entities", test_extract_entities),
+        ("add_edge registers nodes", test_add_edge_registers_nodes),
+        ("neighbours one hop out", test_neighbours),
+        ("subgraph walk reaches two hops", test_retrieve_subgraph),
     ]
     passed = 0
     for name, fn in tests:
@@ -168,49 +235,47 @@ def _run_tests():
 _run_tests()
 `,
     hints: [
-      "Split the answer into words, group them by chunk_words, and yield 'data: ' + group + a blank line for each group.",
-      "parse_sse strips the 'data: ' prefix from each line and skips the [DONE] payload.",
-      "Minimal fix: collect_answer lists the generator's events and parses them back \u2014 the round trip must equal the original answer.",
+      "extract_entities is a lowercase substring check per known entity, keeping known's order.",
+      "retrieve_subgraph is a breadth-first walk: keep a frontier per depth level and a seen list in first-seen order.",
+      "Minimal fix: neighbours returns the b side of edges starting at the node; the walk expands the frontier one level at a time and never revisits a seen entity.",
     ],
   },
   bugHunt: {
-    title: "The stream the client never sees",
-    prompt: `The RAG answer streams on the server but the client receives nothing until the whole answer is done — then everything at once. The streaming function below is the suspect. Find the bug and fix it.`,
-    starter: String.raw`def stream_answer(answer, chunk_words=3):
-    words = answer.split()
-    events = []
-    for i in range(0, len(words), chunk_words):
-        group = " ".join(words[i:i + chunk_words])
-        events.append("data: " + group)
-    events.append("data: [DONE]")
-    return events
+    title: "The graph that walked backwards",
+    prompt: `Graph retrieval returns the wrong neighbours: asking about "laptop" returns entities that point AT the laptop instead of the ones the laptop points to. The edges are stored correctly — the walk reads them the wrong way round. Only \`neighbours\` is wrong.`,
+    starter: String.raw`def neighbours(graph, node):
+    return [a for a, rel, b in graph["edges"] if b == node]
 `,
-    solution: String.raw`def stream_answer(answer, chunk_words=3):
-    words = answer.split()
-    for i in range(0, len(words), chunk_words):
-        group = " ".join(words[i:i + chunk_words])
-        yield "data: " + group + "\n\n"
-    yield "data: [DONE]\n\n"
+    solution: String.raw`def neighbours(graph, node):
+    return [b for a, rel, b in graph["edges"] if a == node]
 `,
-    tests: String.raw`def test_events_end_with_blank_line():
-    events = list(stream_answer("one two three", chunk_words=1))
-    assert all(e.endswith("\n\n") for e in events)
+    tests: String.raw`GRAPH = {
+    "nodes": ["laptop", "refund policy", "warranty", "phone"],
+    "edges": [
+        ("laptop", "covered by", "refund policy"),
+        ("laptop", "has", "warranty"),
+        ("phone", "covered by", "refund policy"),
+    ],
+}
 
 
-def test_is_a_generator():
-    import types
-    assert isinstance(stream_answer("hello world"), types.GeneratorType)
+def test_neighbours_follow_edges_out():
+    assert neighbours(GRAPH, "laptop") == ["refund policy", "warranty"]
 
 
-def test_done_event_present():
-    events = list(stream_answer("hello world", chunk_words=2))
-    assert events[-1] == "data: [DONE]\n\n"
+def test_neighbours_do_not_walk_backwards():
+    assert neighbours(GRAPH, "refund policy") == []
+
+
+def test_leaf_has_no_neighbours():
+    assert neighbours(GRAPH, "warranty") == []
+
 
 def _run_tests():
     tests = [
-        ("events end with a blank line", test_events_end_with_blank_line),
-        ("stream is a generator", test_is_a_generator),
-        ("DONE event is present", test_done_event_present),
+        ("neighbours follow edges out", test_neighbours_follow_edges_out),
+        ("neighbours do not walk backwards", test_neighbours_do_not_walk_backwards),
+        ("leaf has no neighbours", test_leaf_has_no_neighbours),
     ]
     passed = 0
     for name, fn in tests:
@@ -226,66 +291,66 @@ def _run_tests():
 _run_tests()
 `,
     hints: [
-      "SSE events are separated by a blank line. What does an event without one look like to the client?",
-      "The function also returns a finished list instead of yielding \u2014 nothing can arrive before the whole answer is built.",
-      "Minimal fix: yield each event as 'data: ' + group + blank line, and yield the [DONE] event the same way.",
+      "An edge (a, rel, b) points from a to b. Which side of the edge should neighbours return for the node you start from?",
+      "The buggy code returns the a side of edges that end at the node — it walks the graph backwards.",
+      "Minimal fix: return b for edges where a == node, not a for edges where b == node.",
     ],
   },
   quiz: [
     {
-      question: "What shape does an SSE event have?",
+      question: "What does GraphRAG store that chunk retrieval does not?",
       options: [
-        "A JSON object",
-        "A 'data: <payload>' line followed by a blank line",
-        "An XML tag",
-        "A websocket frame",
+        "More chunks",
+        "Entities and the relations between them, as a graph",
+        "Longer embeddings",
+        "The model weights",
       ],
       answer: 1,
-      explain: "That blank line is the event boundary; without it the client cannot tell events apart.",
+      explain: "Nodes are entities and edges are relations, so the system knows how facts connect — not just that similar text exists.",
     },
     {
-      question: "What ends an SSE stream?",
+      question: "Which question is a graph best at answering?",
       options: [
-        "Closing the connection silently",
-        "An explicit event such as 'data: [DONE]'",
-        "A timeout",
-        "The last word",
+        "What does the document say about refunds?",
+        "Which policy covers the refund for a damaged laptop?",
+        "Summarise this paragraph.",
+        "Translate this sentence.",
       ],
       answer: 1,
-      explain: "The client needs to know the answer is complete and can stop waiting.",
+      explain: "That question is a path between entities — laptop to refund policy. Chunk retrieval can find both facts but cannot connect them.",
     },
     {
-      question: "Why does streaming feel fast even when total time is unchanged?",
+      question: "Why is two hops the usual retrieval depth?",
       options: [
-        "It is actually faster",
-        "The user reads the first word in half a second instead of waiting ten seconds for the whole answer",
-        "It uses less bandwidth",
-        "It skips retrieval",
+        "Graphs only have two hops",
+        "One hop is too narrow and three hops add more noise than signal",
+        "Two is the maximum the database allows",
+        "Depth does not matter",
       ],
       answer: 1,
-      explain: "Streaming shortens time-to-first-token, which is what the user feels.",
+      explain: "Each hop adds context and noise. Two hops connect facts across chunks while staying close enough to be relevant.",
     },
     {
-      question: "A stream that arrives all at once is probably\u2026",
+      question: "How is the retrieved subgraph given to the model?",
       options: [
-        "Too fast",
-        "Buffered \u2014 the server did not flush after each event, or built a list instead of yielding",
-        "Too slow",
-        "Missing the DONE event",
+        "As raw edge tuples in binary",
+        "As one text line per edge, plus the source chunk each edge came from",
+        "As a picture of the graph",
+        "It is not given to the model at all",
       ],
       answer: 1,
-      explain: "A generator that yields per chunk, flushed per event, is what makes streaming real.",
+      explain: "Edges become readable lines — 'laptop — covered by — refund policy' — with provenance, so the model reads connected facts.",
     },
     {
-      question: "What does streaming NOT fix?",
+      question: "Asking about 'laptop' returns entities that point at the laptop, not the ones it points to. What is the bug?",
       options: [
-        "Perceived latency",
-        "Total generation time \u2014 the first token still depends on retrieval and model latency",
-        "User impatience",
-        "Long answers",
+        "The edges are stored backwards",
+        "neighbours returns the a side of edges ending at the node instead of the b side of edges starting at it",
+        "The graph has too many nodes",
+        "The walk depth is too shallow",
       ],
       answer: 1,
-      explain: "Streaming makes waiting feel shorter; faster retrieval and lower first-token latency make it actually shorter.",
+      explain: "An edge (a, rel, b) points from a to b. Neighbours must follow edges out of the node, not into it.",
     },
   ],
 };
