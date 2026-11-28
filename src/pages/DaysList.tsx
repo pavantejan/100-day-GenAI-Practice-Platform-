@@ -1,10 +1,11 @@
 import { Link } from "react-router-dom";
 import { Check } from "lucide-react";
 import { useProgress } from "../progress/ProgressContext";
-import { ALL_DAYS, PHASES } from "../content/days";
-import { hasFullContent } from "../content";
+import { TRACKS } from "../content/tracks";
+import { hasFullContent, trackDays, trackPhases } from "../content";
 import { isDayComplete } from "../engine/rules";
 import { Pill } from "../components/ui";
+import { TrackSwitcher } from "../components/TrackSwitcher";
 
 function kindLabel(kind: string): string {
   if (kind === "exam") return "Exam";
@@ -15,20 +16,27 @@ function kindLabel(kind: string): string {
 
 export function DaysList() {
   const progress = useProgress();
+  const track = progress.activeTrack;
+  const active = TRACKS[track];
+  const days = trackDays(track);
+  const phases = trackPhases(track);
 
   return (
     <div className="rise-in space-y-8">
-      <div>
-        <h1 className="text-xl font-medium text-ink">Days</h1>
-        <p className="mt-1 text-sm text-ink2">
-          All 100 days from the curriculum outline. Days 1–10 have full lessons, code and
-          quizzes; the rest are outline titles until their content is written. You can read
-          ahead — completion unlocks in order.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-medium text-ink">Days</h1>
+          <p className="mt-1 text-sm text-ink2">
+            All 100 days from the {active.name} outline. Days 1–10 have full lessons, code and
+            quizzes; the rest are outline titles until their content is written. You can read
+            ahead — completion unlocks in order.
+          </p>
+        </div>
+        <TrackSwitcher />
       </div>
 
-      {PHASES.map((phase) => {
-        const days = ALL_DAYS.filter((m) => m.phase === phase.phase);
+      {phases.map((phase) => {
+        const phaseDays = days.filter((m) => m.phase === phase.phase);
         return (
           <section key={phase.phase}>
             <div className="mb-3 flex items-baseline justify-between">
@@ -40,11 +48,11 @@ export function DaysList() {
               </span>
             </div>
             <div className="overflow-hidden rounded-xl border border-line bg-card">
-              {days.map((meta, i) => {
-                const dp = progress.state.days[String(meta.day)];
+              {phaseDays.map((meta, i) => {
+                const dp = progress.days[String(meta.day)];
                 const complete = isDayComplete(dp);
                 const isCurrent = meta.day === progress.nextDay;
-                const full = hasFullContent(meta.day);
+                const full = hasFullContent(track, meta.day);
                 return (
                   <Link
                     key={meta.day}

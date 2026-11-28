@@ -4,7 +4,8 @@
  * the buggy bug-hunt starter must fail at least one test, and the
  * challenge starter must not pass (it raises NotImplementedError).
  *
- * Usage: node scripts/verify-content.mjs [day01 day02 ...]
+ * Usage: node scripts/verify-content.mjs [day01 day02 ... | iday01 iday02 ...]
+ * GenAI days are day01..day10; interview-track days are iday01..iday10.
  * Exit code is non-zero when any check fails.
  */
 import { execFileSync } from "node:child_process";
@@ -14,10 +15,16 @@ import { join } from "node:path";
 
 const dir = new URL("../src/content", import.meta.url).pathname;
 const wanted = process.argv.slice(2);
-const files = readdirSync(dir)
-  .filter((f) => /^day\d{2}\.ts$/.test(f))
-  .filter((f) => wanted.length === 0 || wanted.includes(f.replace(".ts", "")))
-  .sort();
+const files = [
+  ...readdirSync(dir)
+    .filter((f) => /^day\d{2}\.ts$/.test(f))
+    .sort()
+    .map((f) => f),
+  ...readdirSync(join(dir, "interview"))
+    .filter((f) => /^day\d{2}\.ts$/.test(f))
+    .sort()
+    .map((f) => join("interview", f)),
+].filter((f) => wanted.length === 0 || wanted.includes(f.replace(".ts", "").replace("interview/day", "iday")));
 
 function extractBlocks(text) {
   const blocks = {};

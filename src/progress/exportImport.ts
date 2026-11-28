@@ -45,7 +45,7 @@ export function parseImportedProgress(text: string): ImportResult {
     return {
       ok: false,
       error:
-        "That file is not a 100-day progress backup (version 1). Check you picked the right file.",
+        "That file is not a 100-day progress backup (version 1 or 2). Check you picked the right file.",
     };
   }
   return { ok: true, state };

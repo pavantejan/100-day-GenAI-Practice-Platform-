@@ -2,6 +2,7 @@ import { HashRouter, NavLink, Navigate, Route, Routes } from "react-router-dom";
 import { CalendarDays, LayoutDashboard, RotateCcw, Settings as SettingsIcon } from "lucide-react";
 import { ProgressProvider, useProgress } from "./progress/ProgressContext";
 import { Sidebar } from "./components/Sidebar";
+import { TrackSwitcher } from "./components/TrackSwitcher";
 import { Dashboard } from "./pages/Dashboard";
 import { DaysList } from "./pages/DaysList";
 import { DayView } from "./pages/DayView";
@@ -23,14 +24,19 @@ function MobileChrome() {
   const { xp, level } = useProgress();
   return (
     <>
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-page/95 px-4 py-3 backdrop-blur md:hidden">
-        <div>
-          <p className="text-sm font-medium text-ink">100 days</p>
-          <p className="text-[11px] text-ink3">Coding + GenAI, one day at a time</p>
+      <header className="sticky top-0 z-20 border-b border-line bg-page/95 px-4 py-3 backdrop-blur md:hidden">
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-sm font-medium text-ink">100 days</p>
+            <p className="text-[11px] text-ink3">Coding + GenAI, one day at a time</p>
+          </div>
+          <p className="text-xs text-ink2 tabular-nums">
+            Level {level} · {xp} XP
+          </p>
         </div>
-        <p className="text-xs text-ink2 tabular-nums">
-          Level {level} · {xp} XP
-        </p>
+        <div className="mt-2">
+          <TrackSwitcher compact />
+        </div>
       </header>
       <nav
         aria-label="Main"
@@ -72,8 +78,8 @@ function Shell() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
           <footer className="mt-12 border-t border-line pt-4 text-xs text-ink3">
-            100 days — coding + GenAI. Progress is stored in this browser; export it
-            from Settings.
+            100 days — coding + GenAI, and 100 days of interview coding. Progress is
+            stored in this browser; export it from Settings.
           </footer>
         </div>
       </main>

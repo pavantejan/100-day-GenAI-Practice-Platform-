@@ -1,20 +1,28 @@
 import { Link } from "react-router-dom";
 import { useProgress } from "../progress/ProgressContext";
-import { ALL_DAYS } from "../content/days";
+import { TRACKS } from "../content/tracks";
+import { trackDays } from "../content";
 import { dayXp, isDayComplete } from "../engine/rules";
 import { Card } from "../components/ui";
+import { TrackSwitcher } from "../components/TrackSwitcher";
 
 /**
  * Review — a simple, honest list, not a spaced-repetition engine.
  * In-progress days to pick up, completed days worth a second look,
  * and everything finished. Solo v1 has no review algorithm yet.
+ * Shows the active track; the other track's counts are one line below.
  */
 export function Review() {
   const progress = useProgress();
-  const contentDays = ALL_DAYS.filter((m) => m.kind === "content");
+  const track = progress.activeTrack;
+  const otherTrack = track === "genai" ? "interview" : "genai";
+  const active = TRACKS[track];
+  const other = TRACKS[otherTrack];
+  const contentDays = trackDays(track).filter((m) => m.kind === "content");
+  const otherDays = progress.state.tracks[otherTrack].days;
 
   const started = (day: number) => {
-    const dp = progress.state.days[String(day)];
+    const dp = progress.days[String(day)];
     if (!dp) return false;
     return Boolean(
       dp.lessonDone ||
@@ -25,13 +33,13 @@ export function Review() {
   };
 
   const inProgress = contentDays.filter(
-    (m) => started(m.day) && !isDayComplete(progress.state.days[String(m.day)]),
+    (m) => started(m.day) && !isDayComplete(progress.days[String(m.day)]),
   );
   const completed = contentDays.filter((m) =>
-    isDayComplete(progress.state.days[String(m.day)]),
+    isDayComplete(progress.days[String(m.day)]),
   );
   const secondLook = completed.filter((m) => {
-    const dp = progress.state.days[String(m.day)];
+    const dp = progress.days[String(m.day)];
     return (
       (dp?.quiz?.best ?? 0) < 5 ||
       (dp?.challenge?.hintsUsed ?? 0) > 0 ||
@@ -40,6 +48,11 @@ export function Review() {
       (dp?.bugHunt?.attempts ?? 0) > 1
     );
   });
+
+  const otherInProgress = Object.values(otherDays).filter(
+    (dp) => dp && !isDayComplete(dp),
+  ).length;
+  const otherCompleted = progress.completedDaysByTrack[otherTrack];
 
   const row = (m: (typeof contentDays)[number], note?: string) => (
     <Link
@@ -53,13 +66,13 @@ export function Review() {
         {note && <span className="block truncate text-xs text-ink3">{note}</span>}
       </span>
       <span className="shrink-0 text-xs tabular-nums text-ink2">
-        {dayXp(progress.state.days[String(m.day)])} XP
+        {dayXp(progress.days[String(m.day)])} XP
       </span>
     </Link>
   );
 
   const weakNote = (day: number): string => {
-    const dp = progress.state.days[String(day)];
+    const dp = progress.days[String(day)];
     const bits: string[] = [];
     if ((dp?.quiz?.best ?? 0) < 5) bits.push(`quiz ${dp?.quiz?.best ?? 0}/5`);
     if ((dp?.challenge?.attempts ?? 0) > 1) bits.push(`challenge took ${dp?.challenge?.attempts} attempts`);
@@ -71,13 +84,29 @@ export function Review() {
 
   return (
     <div className="rise-in space-y-8">
-      <div>
-        <h1 className="text-xl font-medium text-ink">Review</h1>
-        <p className="mt-1 text-sm text-ink2">
-          Pick up where you left off, and revisit the days that took more than one try.
-          A spaced-repetition schedule arrives in a later version.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-medium text-ink">Review</h1>
+          <p className="mt-1 text-sm text-ink2">
+            Pick up where you left off, and revisit the days that took more than one try.
+            A spaced-repetition schedule arrives in a later version.
+          </p>
+        </div>
+        <TrackSwitcher />
       </div>
+
+      <p className="text-sm text-ink2">
+        Showing {active.name}. {other.name}: {otherCompleted} complete, {otherInProgress}{" "}
+        in progress —{" "}
+        <button
+          type="button"
+          onClick={() => progress.setActiveTrack(otherTrack)}
+          className="text-accent hover:underline"
+        >
+          switch to {other.name}
+        </button>
+        .
+      </p>
 
       <section>
         <h2 className="mb-3 text-sm font-medium text-ink">

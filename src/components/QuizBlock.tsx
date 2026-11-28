@@ -9,7 +9,7 @@ import { useProgress } from "../progress/ProgressContext";
  */
 export function QuizBlock({ day, quiz }: { day: number; quiz: QuizQuestion[] }) {
   const progress = useProgress();
-  const saved = progress.state.days[String(day)]?.quiz;
+  const saved = progress.days[String(day)]?.quiz;
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [submitted, setSubmitted] = useState(false);
   const [score, setScore] = useState<number | null>(null);

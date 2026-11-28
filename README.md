@@ -1,9 +1,28 @@
-# 100 days — coding and GenAI
+# 100 days — coding and GenAI, plus interview coding
 
-A static learning platform: 100 days of coding and GenAI, one day at a time.
-Lessons, graded Python challenges, bug hunts and quizzes — with progress that
-sticks. No backend, no auth, no database. Progress lives in the browser
-(localStorage) with a JSON export/import backup.
+A static learning platform: two 100-day programs in one app, one day at a
+time. Lessons, graded Python challenges, bug hunts and quizzes — with
+progress that sticks. No backend, no auth, no database. Progress lives in
+the browser (localStorage) with a JSON export/import backup.
+
+## Tracks
+
+- **GenAI** — coding + GenAI, the original 100 days (plan-v3 curriculum).
+  Outline: `~/workspace/learning-platform/100-day-curriculum-outline.md`.
+- **Interview coding** — 100 days of classic interview questions (arrays,
+  hash maps, two pointers, sliding window, stacks, queues, linked lists,
+  binary search, sorting, heaps, recursion, trees, graphs, DP, design,
+  then mock interviews and revision). Same daily format and rules as the
+  GenAI track. Outline:
+  `~/workspace/learning-platform/100-day-interview-coding-outline.md`.
+
+A track switcher sits in the sidebar (desktop) and the top bar (mobile),
+and on the dashboard and days pages. Routes stay day-numbered and resolve
+against the active track, so `/days/1` still lands on the GenAI track's
+Day 1. Progress is namespaced per track; **XP and level are global across
+both tracks** (XP sums), and **a program day counts toward the streak
+when it is complete in either track**. Switching tracks never loses
+progress — the choice is remembered in the browser.
 
 ## Run it
 
@@ -37,30 +56,40 @@ relative Vite `base: './'`, so it works under any repo subpath with no
 
 ## What is in here
 
-- `src/content/day01.ts` … `day10.ts` — full content for Days 1–10. Each
+- `src/content/day01.ts` … `day10.ts` — full content for GenAI Days 1–10. Each
   day is W3Schools-style: the lesson is ordered **sections** (one idea
   each — short text plus 1–3 runnable TryIt examples), then the graded
   **exercises** (coding challenge with tests, bug hunt, quiz). Every Python
   block is verified by `scripts/verify-content.mjs` (solution passes,
   starter fails, bug-hunt solution passes, buggy starter fails, and every
   TryIt example runs cleanly and prints its stored expected output).
+- `src/content/interview/day01.ts` … `day10.ts` — the same, for interview
+  Days 1–10 (two sum, hash maps, two pointers, sliding window, stacks,
+  deques, linked lists, binary search). Pure Python stdlib, no numpy.
+  The verifier covers them too (`iday01` … `iday10`).
+- `src/content/tracks.ts` — the two tracks (`genai`, `interview`) and their
+  metadata; `src/content/index.ts` resolves content per track
+  (`getDay(track, day)`, `hasFullContent(track, day)`, `trackDays(track)`).
 - `src/components/TryIt.tsx` — the "Try it Yourself" block: a small Monaco
   editor prefilled with the example, a Run button (Pyodide, output only —
   no grading, no attempt recorded, no XP), the expected output beside it
   for comparison, and a Reset button. Editor and output sit side by side
   on desktop and stack on mobile.
-- `src/content/days.ts` — all 100 titles and concepts from the curriculum
-  outline. Days 11–100 are outline entries only: viewable, not completable
-  yet.
+- `src/content/days.ts` — all 100 titles and concepts from the GenAI
+  curriculum outline. Days 11–100 are outline entries only: viewable, not
+  completable yet. `src/content/interview-days.ts` is the same for the
+  interview track.
 - `src/engine/rules.ts` — the canonical progression rules (plan-v3 §5). XP is
   derived from state, never incremented: lesson 10, challenge 20 (+10 first
   try), bug hunt 20 (+10 first try), quiz 10 (+5 for 5/5), level every 500 XP,
   hints −5/−10/−15, solution after 3 failed attempts = 0 XP for that
   exercise. A day is complete when the challenge passes, the bug hunt is
-  fixed and the quiz is 4/5 or better.
+  fixed and the quiz is 4/5 or better. The rules engine is unchanged by the
+  tracks work — it runs per day, per track.
 - `src/engine/streak.ts` — streaks over program days (Mon–Fri); buffer days
   count automatically, weekends never break a streak, one freeze banked per
-  week.
+  week. The streak is computed over a merged day record: a program day
+  counts when it is complete in either track.
 - `src/engine/pyodide.ts` + `pyodide-worker.ts` — Python in a Web Worker.
   A run that hangs past 15 seconds is killed and reported as a timeout, so
   an infinite loop can never freeze the page.
@@ -68,10 +97,17 @@ relative Vite `base: './'`, so it works under any repo subpath with no
   localStorage implementation (`localStore.ts`), JSON export/import
   (`exportImport.ts`), and the React provider (`ProgressContext.tsx`).
   Swapping in an API-backed store later means implementing the interface —
-  components never touch localStorage directly.
+  components never touch localStorage directly. Progress state is version 2,
+  namespaced per track: `{ version: 2, startedAt, tracks: { genai: { days,
+  drafts }, interview: { days, drafts } } }`. A version 1 backup (flat
+  `{ days, drafts }`, no track) is accepted on load and import and migrated
+  as the genai track, interview empty — existing GenAI progress is never
+  lost. Export/import JSON always covers both tracks. The active track is a
+  separate localStorage value (`hundred-days.track.v1`), default genai.
 - `src/components/` — sidebar (desktop) + bottom nav and top bar (mobile),
   stat cards, the 100-day heatmap, the code runner (Monaco + Pyodide +
-  hints + solution unlock), the TryIt block, the quiz block.
+  hints + solution unlock), the TryIt block, the quiz block, and the track
+  switcher (segmented GenAI / Interview coding control).
 - `src/pages/` — Dashboard, Days, Day view, Review, Settings (export /
   import / reset). The day view renders the lesson as sections with a
   section index at the top and Previous/Next links between sections, then
@@ -90,8 +126,9 @@ Export on one device and Import on the other — see Settings.
 ## Content verification
 
 ```bash
-node scripts/verify-content.mjs           # all days
-node scripts/verify-content.mjs day03     # one day
+node scripts/verify-content.mjs           # all days, both tracks
+node scripts/verify-content.mjs day03     # one GenAI day
+node scripts/verify-content.mjs iday03    # one interview day
 ```
 
 The harness extracts the Python from each day file and runs it under the

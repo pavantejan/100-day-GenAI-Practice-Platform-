@@ -1,6 +1,7 @@
 import { NavLink } from "react-router-dom";
 import { CalendarDays, LayoutDashboard, RotateCcw, Settings } from "lucide-react";
 import { useProgress } from "../progress/ProgressContext";
+import { TrackSwitcher } from "./TrackSwitcher";
 
 const NAV = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -10,13 +11,16 @@ const NAV = [
 ];
 
 export function Sidebar() {
-  const { xp, level, streak, completedDays } = useProgress();
+  const { xp, level, streak, completedDays, completedDaysByTrack } = useProgress();
 
   return (
     <aside className="hidden w-60 shrink-0 flex-col border-r border-line bg-sidebar md:flex">
       <div className="px-5 pb-4 pt-6">
         <p className="text-base font-medium text-ink">100 days</p>
         <p className="mt-0.5 text-xs text-ink3">Coding + GenAI, one day at a time</p>
+        <div className="mt-3">
+          <TrackSwitcher compact />
+        </div>
       </div>
 
       <nav className="flex flex-col gap-1 px-3" aria-label="Main">
@@ -46,12 +50,15 @@ export function Sidebar() {
           <div className="mt-3 h-[2px] overflow-hidden rounded-full bg-line">
             <div
               className="h-full bg-accent transition-all"
-              style={{ width: `${Math.min(100, completedDays)}%` }}
+              style={{ width: `${Math.min(100, (completedDays / 200) * 100)}%` }}
             />
           </div>
           <p className="mt-3 text-xs text-ink2">
-            {completedDays} of 100 days complete
+            {completedDays} of 200 days complete
             {streak > 0 ? ` · ${streak}-day streak` : ""}
+          </p>
+          <p className="mt-1 text-xs text-ink3">
+            GenAI {completedDaysByTrack.genai}/100 · Interview {completedDaysByTrack.interview}/100
           </p>
         </div>
       </div>

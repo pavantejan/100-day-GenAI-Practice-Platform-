@@ -1,6 +1,6 @@
 import { isDayComplete } from "./rules";
 import type { DayMeta } from "../content/types";
-import type { ProgressState } from "../progress/types";
+import type { DayProgress } from "../progress/types";
 
 /**
  * Streaks — plan-v3 §5.
@@ -8,6 +8,10 @@ import type { ProgressState } from "../progress/types";
  * Buffer days count automatically. Weekends are not program days and
  * never break a streak, because the sequence is day order, not calendar
  * days — Friday to Monday is not a gap.
+ *
+ * The caller passes the days record to count from. With two tracks, the
+ * caller merges them: a program day counts when it is complete in
+ * either track (see ProgressContext).
  *
  * Solo v1 note: exam and capstone days cannot be completed yet (no exam
  * engine, no peer review), so they are skipped in the sequence rather
@@ -21,13 +25,13 @@ export interface StreakResult {
   freezesBanked: number;
 }
 
-function isDone(state: ProgressState, meta: DayMeta): boolean {
+function isDone(days: Record<string, DayProgress>, meta: DayMeta): boolean {
   // Buffer days never block: they count automatically.
   if (meta.kind === "buffer") return true;
-  return isDayComplete(state.days[String(meta.day)]);
+  return isDayComplete(days[String(meta.day)]);
 }
 
-export function computeStreak(state: ProgressState, metas: DayMeta[]): StreakResult {
+export function computeStreak(days: Record<string, DayProgress>, metas: DayMeta[]): StreakResult {
   const sequence = metas
     .filter((m) => m.kind === "content" || m.kind === "buffer")
     .sort((a, b) => a.day - b.day);
@@ -42,7 +46,7 @@ export function computeStreak(state: ProgressState, metas: DayMeta[]): StreakRes
     const required = week.filter((m) => m.kind !== "buffer");
     if (required.length === 0) continue;
     const complete = required.every((m) => {
-      if (m.kind === "content") return isDayComplete(state.days[String(m.day)]);
+      if (m.kind === "content") return isDayComplete(days[String(m.day)]);
       // exam / capstone: not completable in solo v1
       return false;
     });
@@ -52,7 +56,7 @@ export function computeStreak(state: ProgressState, metas: DayMeta[]): StreakRes
   freezesEarned = Math.min(freezesEarned, 1);
 
   // Walk backwards from the latest completed program day.
-  const doneDays = sequence.filter((m) => isDone(state, m)).map((m) => m.day);
+  const doneDays = sequence.filter((m) => isDone(days, m)).map((m) => m.day);
   if (doneDays.length === 0) {
     return { streak: 0, freezesEarned, freezesUsed: 0, freezesBanked: freezesEarned };
   }
@@ -63,7 +67,7 @@ export function computeStreak(state: ProgressState, metas: DayMeta[]): StreakRes
   let freezesUsed = 0;
   for (let i = upto.length - 1; i >= 0; i -= 1) {
     const meta = upto[i];
-    if (isDone(state, meta)) {
+    if (isDone(days, meta)) {
       streak += 1;
       continue;
     }

@@ -55,7 +55,7 @@ export function CodeRunner({
   exercise: Exercise;
 }) {
   const progress = useProgress();
-  const dp = progress.state.days[String(day)];
+  const dp = progress.days[String(day)];
   const ex = kind === "challenge" ? dp?.challenge : dp?.bugHunt;
   const attempts = ex?.attempts ?? 0;
   const hintsUsed = ex?.hintsUsed ?? 0;
@@ -64,7 +64,7 @@ export function CodeRunner({
 
   const draftKey = `${day}:${kind === "challenge" ? "challenge" : "bughunt"}`;
   const [code, setCode] = useState<string>(
-    () => progress.state.drafts[draftKey] ?? exercise.starter,
+    () => progress.drafts[draftKey] ?? exercise.starter,
   );
   const [output, setOutput] = useState<string[]>([]);
   const [runError, setRunError] = useState<string | null>(null);
@@ -96,14 +96,14 @@ export function CodeRunner({
 
   // Reset local state when the exercise changes (day navigation).
   useEffect(() => {
-    setCode(progress.state.drafts[draftKey] ?? exercise.starter);
+    setCode(progress.drafts[draftKey] ?? exercise.starter);
     setOutput([]);
     setRunError(null);
     setTestRows(null);
     setTestSummary(null);
     setShowSolution(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [day, kind]);
+  }, [day, kind, progress.activeTrack]);
 
   const handleCodeChange = (value: string | undefined) => {
     const next = value ?? "";

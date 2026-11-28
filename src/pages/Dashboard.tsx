@@ -1,41 +1,53 @@
 import { Link } from "react-router-dom";
 import { ArrowRight, Award, CalendarCheck, Flame, Zap } from "lucide-react";
 import { useProgress } from "../progress/ProgressContext";
-import { ALL_DAYS, PHASES } from "../content/days";
-import { getDay } from "../content";
+import { TRACKS } from "../content/tracks";
+import { getDay, trackDays, trackPhases } from "../content";
 import { isDayComplete, XP } from "../engine/rules";
 import { StatCard } from "../components/StatCard";
 import { Heatmap } from "../components/Heatmap";
+import { TrackSwitcher } from "../components/TrackSwitcher";
 import { Card, ProgressRule } from "../components/ui";
 
 export function Dashboard() {
   const progress = useProgress();
-  const { xp, level, intoLevel, streak, completedDays, nextDay } = progress;
+  const { xp, level, intoLevel, streak, completedDays, completedDaysByTrack, nextDay } = progress;
+  const track = progress.activeTrack;
+  const otherTrack = track === "genai" ? "interview" : "genai";
+  const active = TRACKS[track];
+  const other = TRACKS[otherTrack];
   const nextMeta = nextDay <= 100 ? progress.dayMeta(nextDay) : null;
-  const nextContent = nextDay <= 100 ? getDay(nextDay) : null;
+  const nextContent = nextDay <= 100 ? getDay(track, nextDay) : null;
+  const otherNextDay = progress.nextDayByTrack[otherTrack];
+  const otherNextMeta = otherNextDay <= 100 ? other.days[otherNextDay - 1] : null;
+  const days = trackDays(track);
+  const phases = trackPhases(track);
 
-  const phaseProgress = PHASES.map((p) => {
-    const contentDays = ALL_DAYS.filter((m) => m.phase === p.phase && m.kind === "content");
-    const done = contentDays.filter((m) => isDayComplete(progress.state.days[String(m.day)])).length;
+  const phaseProgress = phases.map((p) => {
+    const contentDays = days.filter((m) => m.phase === p.phase && m.kind === "content");
+    const done = contentDays.filter((m) => isDayComplete(progress.days[String(m.day)])).length;
     return { ...p, done, total: contentDays.length };
   });
 
   return (
     <div className="rise-in space-y-6">
-      <div>
-        <h1 className="text-xl font-medium text-ink">Dashboard</h1>
-        <p className="mt-1 text-sm text-ink2">
-          {nextDay <= 100
-            ? `Day ${nextDay} of 100 is next.`
-            : "All 100 days complete."}
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-medium text-ink">Dashboard</h1>
+          <p className="mt-1 text-sm text-ink2">
+            {nextDay <= 100
+              ? `Day ${nextDay} of 100 is next in ${active.name}.`
+              : `All 100 days complete in ${active.name}.`}
+          </p>
+        </div>
+        <TrackSwitcher />
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Streak" value={`${streak} ${streak === 1 ? "day" : "days"}`} sub="Program days, Mon–Fri" icon={Flame} />
+        <StatCard label="Streak" value={`${streak} ${streak === 1 ? "day" : "days"}`} sub="Program days, Mon–Fri, either track" icon={Flame} />
         <StatCard label="Total XP" value={String(xp)} sub={`${intoLevel} of ${XP.levelSize} XP to level ${level + 1}`} icon={Zap} />
         <StatCard label="Level" value={String(level)} sub={`Level ${level + 1} at ${XP.levelSize * level} XP`} icon={Award} />
-        <StatCard label="Days complete" value={`${completedDays} / 100`} sub={`${100 - completedDays} to go`} icon={CalendarCheck} />
+        <StatCard label="Days complete" value={`${completedDays} / 200`} sub={`GenAI ${completedDaysByTrack.genai} · Interview ${completedDaysByTrack.interview}`} icon={CalendarCheck} />
       </div>
 
       {nextMeta && (
@@ -43,16 +55,16 @@ export function Dashboard() {
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="text-xs text-ink3">
-                Day {nextMeta.day} · Phase {nextMeta.phase} · about {nextContent?.minutes ?? 80} minutes
+                Day {nextMeta.day} · Phase {nextMeta.phase} · {active.name} · about {nextContent?.minutes ?? 80} minutes
               </p>
               <h2 className="mt-1 text-lg font-medium text-ink">{nextMeta.title}</h2>
               <p className="mt-1 text-sm text-ink2">{nextMeta.concept}</p>
               <div className="mt-4 w-64 max-w-full">
                 <ProgressRule
                   done={[
-                    Boolean(progress.state.days[String(nextMeta.day)]?.challenge?.passed),
-                    Boolean(progress.state.days[String(nextMeta.day)]?.bugHunt?.passed),
-                    Boolean(progress.state.days[String(nextMeta.day)]?.quiz?.passed),
+                    Boolean(progress.days[String(nextMeta.day)]?.challenge?.passed),
+                    Boolean(progress.days[String(nextMeta.day)]?.bugHunt?.passed),
+                    Boolean(progress.days[String(nextMeta.day)]?.quiz?.passed),
                   ]}
                 />
                 <p className="mt-2 text-xs text-ink3">Challenge · bug hunt · quiz</p>
@@ -70,17 +82,40 @@ export function Dashboard() {
       )}
 
       <Card className="p-5">
-        <h2 className="text-sm font-medium text-ink">100 days</h2>
-        <p className="mt-1 text-xs text-ink3">
-          One square per day. Click a square to open that day.
-        </p>
-        <div className="mt-4 overflow-x-auto pb-1">
-          <Heatmap />
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="text-xs text-ink3">{other.name} track</p>
+            <h2 className="mt-1 text-lg font-medium text-ink">{other.tagline}</h2>
+            <p className="mt-1 text-sm text-ink2">
+              {completedDaysByTrack[otherTrack]} of 100 days complete
+              {otherNextMeta
+                ? ` · next is Day ${otherNextMeta.day}: ${otherNextMeta.title}`
+                : " · all 100 days complete."}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => progress.setActiveTrack(otherTrack)}
+            className="inline-flex items-center gap-2 rounded-lg border border-line bg-raised px-4 py-2 text-sm text-ink transition-colors hover:bg-card"
+          >
+            Switch to {other.name}
+            <ArrowRight size={16} strokeWidth={1.5} aria-hidden />
+          </button>
         </div>
       </Card>
 
       <Card className="p-5">
-        <h2 className="text-sm font-medium text-ink">Phase progress</h2>
+        <h2 className="text-sm font-medium text-ink">100 days — {active.name}</h2>
+        <p className="mt-1 text-xs text-ink3">
+          One square per day. Click a square to open that day.
+        </p>
+        <div className="mt-4 overflow-x-auto pb-1">
+          <Heatmap track={track} />
+        </div>
+      </Card>
+
+      <Card className="p-5">
+        <h2 className="text-sm font-medium text-ink">Phase progress — {active.name}</h2>
         <div className="mt-4 space-y-4">
           {phaseProgress.map((p) => (
             <div key={p.phase}>

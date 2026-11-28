@@ -2,6 +2,7 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, ArrowRight, BookOpen, Check, Laptop } from "lucide-react";
 import { useProgress } from "../progress/ProgressContext";
 import { getDay, getDayMeta } from "../content";
+import { TRACKS } from "../content/tracks";
 import { dayXp, isDayComplete } from "../engine/rules";
 import { renderMarkdown } from "../lib/markdown";
 import { CodeRunner } from "../components/CodeRunner";
@@ -17,9 +18,10 @@ export function DayView() {
   const params = useParams();
   const day = Number(params.day);
   const progress = useProgress();
-  const meta = Number.isInteger(day) && day >= 1 && day <= 100 ? getDayMeta(day) : undefined;
-  const content = meta ? getDay(day) : null;
-  const dp = progress.state.days[String(day)];
+  const track = progress.activeTrack;
+  const meta = Number.isInteger(day) && day >= 1 && day <= 100 ? getDayMeta(track, day) : undefined;
+  const content = meta ? getDay(track, day) : null;
+  const dp = progress.days[String(day)];
 
   if (!meta) {
     return (
@@ -74,7 +76,7 @@ export function DayView() {
       <div className="rise-in space-y-6">
         <div>
           <p className="text-xs text-ink3">
-            Day {meta.day} · Phase {meta.phase}
+            Day {meta.day} · Phase {meta.phase} · {TRACKS[track].name}
           </p>
           <h1 className="mt-1 text-xl font-medium text-ink">{meta.title}</h1>
           <p className="mt-1 text-sm text-ink2">{meta.concept}</p>
@@ -106,7 +108,7 @@ export function DayView() {
       <div>
         <div className="flex flex-wrap items-center gap-2">
           <p className="text-xs text-ink3">
-            Day {content.day} · Phase {content.phase} · about {content.minutes} minutes
+            Day {content.day} · Phase {content.phase} · {TRACKS[track].name} · about {content.minutes} minutes
           </p>
           <Pill>{content.concept}</Pill>
         </div>

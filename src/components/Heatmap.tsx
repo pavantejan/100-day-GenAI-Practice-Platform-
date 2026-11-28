@@ -1,24 +1,29 @@
 import { Link } from "react-router-dom";
-import { ALL_DAYS } from "../content/days";
+import { TRACKS } from "../content/tracks";
+import type { TrackId } from "../content/tracks";
 import { useProgress } from "../progress/ProgressContext";
 import { isDayComplete } from "../engine/rules";
 
 /**
  * The 100-day heatmap — the dashboard's one rich moment.
  * 20 columns (weeks) x 5 rows (Mon–Fri), days read top to bottom.
+ * Shows one track's days; the dashboard passes the active track.
  */
-export function Heatmap() {
-  const { state, nextDay } = useProgress();
+export function Heatmap({ track }: { track: TrackId }) {
+  const progress = useProgress();
+  const days = progress.state.tracks[track].days;
+  const nextDay = progress.nextDayByTrack[track];
+  const metas = TRACKS[track].days;
 
   return (
     <div>
       <div
         className="grid grid-flow-col grid-rows-5 gap-[3px]"
         role="img"
-        aria-label="Progress across all 100 days"
+        aria-label={`Progress across all 100 days of ${TRACKS[track].name}`}
       >
-        {ALL_DAYS.map((meta) => {
-          const dp = state.days[String(meta.day)];
+        {metas.map((meta) => {
+          const dp = days[String(meta.day)];
           const complete = meta.kind === "content" && isDayComplete(dp);
           const isCurrent = meta.day === nextDay;
           const title = `Day ${meta.day}: ${meta.title}${
