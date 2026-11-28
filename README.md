@@ -33,10 +33,18 @@ relative Vite `base: './'`, so it works under any repo subpath with no
 
 ## What is in here
 
-- `src/content/day01.ts` … `day10.ts` — full content for Days 1–10: lesson,
-  coding challenge with tests, bug hunt, quiz. Every Python block is verified
-  by `scripts/verify-content.mjs` (solution passes, starter fails, bug-hunt
-  solution passes, buggy starter fails).
+- `src/content/day01.ts` … `day10.ts` — full content for Days 1–10. Each
+  day is W3Schools-style: the lesson is ordered **sections** (one idea
+  each — short text plus 1–3 runnable TryIt examples), then the graded
+  **exercises** (coding challenge with tests, bug hunt, quiz). Every Python
+  block is verified by `scripts/verify-content.mjs` (solution passes,
+  starter fails, bug-hunt solution passes, buggy starter fails, and every
+  TryIt example runs cleanly and prints its stored expected output).
+- `src/components/TryIt.tsx` — the "Try it Yourself" block: a small Monaco
+  editor prefilled with the example, a Run button (Pyodide, output only —
+  no grading, no attempt recorded, no XP), the expected output beside it
+  for comparison, and a Reset button. Editor and output sit side by side
+  on desktop and stack on mobile.
 - `src/content/days.ts` — all 100 titles and concepts from the curriculum
   outline. Days 11–100 are outline entries only: viewable, not completable
   yet.
@@ -57,10 +65,23 @@ relative Vite `base: './'`, so it works under any repo subpath with no
   (`exportImport.ts`), and the React provider (`ProgressContext.tsx`).
   Swapping in an API-backed store later means implementing the interface —
   components never touch localStorage directly.
-- `src/components/` — sidebar, stat cards, the 100-day heatmap, the code
-  runner (Monaco + Pyodide + hints + solution unlock), the quiz block.
+- `src/components/` — sidebar (desktop) + bottom nav and top bar (mobile),
+  stat cards, the 100-day heatmap, the code runner (Monaco + Pyodide +
+  hints + solution unlock), the TryIt block, the quiz block.
 - `src/pages/` — Dashboard, Days, Day view, Review, Settings (export /
-  import / reset).
+  import / reset). The day view renders the lesson as sections with a
+  section index at the top and Previous/Next links between sections, then
+  the exercises. On small screens the graded coding challenges carry a
+  "best on a laptop" note but stay usable.
+
+## Mobile and laptop
+
+The same site serves both. Below the `md` breakpoint the sidebar becomes a
+slim top bar (title + level/XP) and a fixed bottom nav (Dashboard, Days,
+Review, Settings); the content padding tightens and TryIt blocks stack
+editor above output. Desktop layout is unchanged. Progress still lives in
+the browser (localStorage), so moving between phone and laptop means
+Export on one device and Import on the other — see Settings.
 
 ## Content verification
 
@@ -72,6 +93,8 @@ node scripts/verify-content.mjs day03     # one day
 The harness extracts the Python from each day file and runs it under the
 system Python: the solution must pass its tests, the starter must fail them,
 and the same for the bug hunt (fixed code passes, buggy starter fails).
+Each TryIt example must also exit without error and print exactly its
+stored expected output.
 
 ## Design
 

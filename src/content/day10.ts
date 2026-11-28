@@ -11,22 +11,102 @@ export const day10: DayContent = {
   title: "Python: typing and dataclasses",
   concept: "A validated, immutable model config",
   minutes: 80,
-  lesson: `# Python: typing and dataclasses
+  sections: [
+    {
+      heading: "A bag of keyword arguments",
+      text: `LLM calls take a dozen parameters — model, temperature, max tokens, stop sequences — and they arrive as a loose bag of keyword arguments in every function that makes a call. A dataclass turns that bag into a named, typed, validated object. One place defines the config; every call site uses it; nothing can pass a temperature of 5.0 by accident.`,
+      examples: [
+        {
+          title: "One config object",
+          code: String.raw`from dataclasses import dataclass
 
-LLM calls take a dozen parameters — model, temperature, max tokens, stop sequences — and they arrive as a loose bag of keyword arguments in every function that makes a call. A dataclass turns that bag into a named, typed, validated object. One place defines the config; every call site uses it; nothing can pass a temperature of 5.0 by accident.
+@dataclass
+class LlmConfig:
+    model: str = "gpt-4.1"
+    temperature: float = 0.7
+    max_tokens: int = 1000
 
-## What a dataclass buys you
+cfg = LlmConfig()
+print(cfg)
+print("temperature:", cfg.temperature)`,
+          expectedOutput: "LlmConfig(model='gpt-4.1', temperature=0.7, max_tokens=1000)\ntemperature: 0.7",
+        },
+        {
+          title: "Change one field",
+          code: String.raw`from dataclasses import dataclass, replace
 
-- **Types as documentation.** \`temperature: float = 0.7\` says what the field is and what it defaults to, in one line.
+@dataclass(frozen=True)
+class LlmConfig:
+    model: str = "gpt-4.1"
+    temperature: float = 0.7
+
+cfg = LlmConfig()
+hot = replace(cfg, temperature=1.5)
+print(cfg.temperature)
+print(hot.temperature)`,
+          expectedOutput: "0.7\n1.5",
+        },
+      ],
+    },
+    {
+      heading: "What a dataclass buys you",
+      text: `- **Types as documentation.** \`temperature: float = 0.7\` says what the field is and what it defaults to, in one line.
 - **Validation in \`__post_init__\`.** The constructor runs it, so an invalid config cannot exist — it fails at construction, not three calls later when the API rejects it.
 - **Immutability with \`frozen=True\`.** A config that cannot change after creation is safe to share across threads and calls. Changing a setting means \`dataclasses.replace\`, which returns a new config and leaves the original untouched — the same idea as the prompt template's \`with_version\`.
-- **A builder for the request.** \`to_request\` turns the config plus the messages into the exact dict the API expects, so the call site never assembles that dict by hand.
+- **A builder for the request.** \`to_request\` turns the config plus the messages into the exact dict the API expects, so the call site never assembles that dict by hand.`,
+      examples: [
+        {
+          title: "Invalid configs fail at construction",
+          code: String.raw`from dataclasses import dataclass
 
-## The rules
+@dataclass
+class LlmConfig:
+    temperature: float = 0.7
 
-Temperature lives in 0 to 2. Max tokens must be positive. The model name must not be empty. These are small checks, but they are the difference between a clear error at the point of the mistake and a confusing API error two layers down.
+    def __post_init__(self):
+        if not 0 <= self.temperature <= 2:
+            raise ValueError("temperature must be between 0 and 2")
+
+try:
+    LlmConfig(temperature=5.0)
+except ValueError as e:
+    print("rejected:", e)
+print(LlmConfig(temperature=1.0))`,
+          expectedOutput: "rejected: temperature must be between 0 and 2\nLlmConfig(temperature=1.0)",
+        },
+      ],
+    },
+    {
+      heading: "The rules",
+      text: `Temperature lives in 0 to 2. Max tokens must be positive. The model name must not be empty. These are small checks, but they are the difference between a clear error at the point of the mistake and a confusing API error two layers down.
 
 > Why it matters in production: configuration is the part of an LLM system that changes most often and is validated least. A typed, frozen, validated config object is the cheapest reliability win in the whole stack — it turns a whole class of runtime failures into construction-time errors with a clear message.`,
+      examples: [
+        {
+          title: "Build the request dict",
+          code: String.raw`from dataclasses import dataclass
+
+@dataclass
+class LlmConfig:
+    model: str = "gpt-4.1"
+    temperature: float = 0.7
+    max_tokens: int = 1000
+
+    def to_request(self, messages):
+        return {
+            "model": self.model,
+            "temperature": self.temperature,
+            "max_tokens": self.max_tokens,
+            "messages": messages,
+        }
+
+cfg = LlmConfig()
+print(cfg.to_request([{"role": "user", "content": "hi"}]))`,
+          expectedOutput: "{'model': 'gpt-4.1', 'temperature': 0.7, 'max_tokens': 1000, 'messages': [{'role': 'user', 'content': 'hi'}]}",
+        },
+      ],
+    },
+  ],
   challenge: {
     title: "A validated, immutable model config",
     prompt: `Implement \`ModelConfig\` as a frozen dataclass. Validate in \`__post_init__\`: temperature in 0..2, max_tokens positive, model non-empty — each with a clear ValueError. \`with_temperature\` returns a new config; the original is unchanged. \`to_request\` builds the API request dict.`,

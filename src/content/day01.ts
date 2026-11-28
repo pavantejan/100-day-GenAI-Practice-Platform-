@@ -12,28 +12,103 @@ export const day01: DayContent = {
   title: "How tokenization works",
   concept: "BPE tokenizer from scratch",
   minutes: 80,
-  lesson: `# How tokenization works
+  sections: [
+    {
+      heading: "Models read numbers, not text",
+      text: `A language model never sees text. It sees a list of integers — token ids — and it predicts the next one. Everything you pay for and everything that fits in the context window is counted in those ids, not in characters or words.
 
-A language model never sees text. It sees a list of integers — token ids — and it predicts the next one. Everything you pay for and everything that fits in the context window is counted in those ids, not in characters or words. So the first thing a model does to your text, the tokenizer, decides your bill and your context budget.
-
-## Byte pair encoding
-
-BPE is the tokenizer behind GPT models, and the idea is small enough to build in one sitting:
+So the first thing a model does to your text, the tokenizer, decides your bill and your context budget. Before any of that, text is just bytes: every character becomes its byte values.`,
+      examples: [
+        {
+          title: "Text to bytes",
+          code: String.raw`word = "hi"
+print(list(word.encode()))
+print(list("token".encode()))`,
+          expectedOutput: "[104, 105]\n[116, 111, 107, 101, 110]",
+        },
+        {
+          title: "A leading space changes the bytes",
+          code: String.raw`print(list("token".encode()))
+print(list(" token".encode()))
+print(" token".encode() == "token".encode())`,
+          expectedOutput: "[116, 111, 107, 101, 110]\n[32, 116, 111, 107, 101, 110]\nFalse",
+        },
+      ],
+    },
+    {
+      heading: "Byte pair encoding",
+      text: `BPE is the tokenizer behind GPT models, and the idea is small enough to build in one sitting:
 
 1. Start with bytes. Every character becomes its byte values, so the starting vocabulary is 256 ids.
 2. Count adjacent pairs. Find the pair that occurs most often.
 3. Merge it. Give the pair a new id and replace every occurrence.
 4. Repeat. Each merge adds one id to the vocabulary.
 
-After \`num_merges\` merges, the vocabulary is \`256 + num_merges\` ids. Frequent words and word parts — " the", "ing", "tion" — become single tokens, because they kept winning the merge. Rare strings stay split into bytes.
+After \`num_merges\` merges, the vocabulary is \`256 + num_merges\` ids. Frequent words and word parts — " the", "ing", "tion" — become single tokens, because they kept winning the merge. Rare strings stay split into bytes.`,
+      examples: [
+        {
+          title: "Count the pairs",
+          code: String.raw`ids = [97, 97, 98, 97, 97]
+counts = {}
+for i in range(len(ids) - 1):
+    pair = (ids[i], ids[i + 1])
+    counts[pair] = counts.get(pair, 0) + 1
+print(counts)
+print("most frequent:", max(counts, key=counts.get))`,
+          expectedOutput: "{(97, 97): 2, (97, 98): 1, (98, 97): 1}\nmost frequent: (97, 97)",
+        },
+        {
+          title: "Merge one pair",
+          code: String.raw`def merge_pair(ids, pair, new_id):
+    out = []
+    i = 0
+    while i < len(ids):
+        if i < len(ids) - 1 and (ids[i], ids[i + 1]) == pair:
+            out.append(new_id)
+            i += 2
+        else:
+            out.append(ids[i])
+            i += 1
+    return out
 
-## Why the merges matter
+print(merge_pair([97, 97, 98, 97, 97], (97, 97), 256))`,
+          expectedOutput: "[256, 98, 256]",
+        },
+      ],
+    },
+    {
+      heading: "Why the merges matter",
+      text: `The merges are learned from training text, so they carry the training data's language with them. English text compresses well: roughly 4 characters per token. A language that was rare in training splits into many more tokens per word, which means the same idea costs more and fills the context window faster. Two prompts with the same word count can cost very different amounts.
 
-The merges are learned from training text, so they carry the training data's language with them. English text compresses well: roughly 4 characters per token. A language that was rare in training splits into many more tokens per word, which means the same idea costs more and fills the context window faster. Two prompts with the same word count can cost very different amounts.
+Tokenizers also split in places that surprise people. "unhappiness" is not one token; it is pieces like "un", "happ" and "iness".`,
+      examples: [
+        {
+          title: "Encode with two merges",
+          code: String.raw`def merge_pair(ids, pair, new_id):
+    out = []
+    i = 0
+    while i < len(ids):
+        if i < len(ids) - 1 and (ids[i], ids[i + 1]) == pair:
+            out.append(new_id)
+            i += 2
+        else:
+            out.append(ids[i])
+            i += 1
+    return out
 
-Tokenizers also split in places that surprise people. "unhappiness" is not one token; it is pieces like "un", "happ" and "iness". A leading space usually belongs to the token after it, so " token" and "token" are different ids. When you count tokens before a call, you are counting these pieces, not words.
-
-## The pieces you will build
+merges = {(97, 97): 256, (97, 98): 257}
+ids = list("aaab".encode())
+for pair, new_id in merges.items():
+    ids = merge_pair(ids, pair, new_id)
+print(ids)
+print("4 characters became", len(ids), "tokens")`,
+          expectedOutput: "[256, 257]\n4 characters became 2 tokens",
+        },
+      ],
+    },
+    {
+      heading: "The pieces you will build",
+      text: `Five small functions, each one doing one job:
 
 - \`most_frequent_pair\` — scan the ids, count adjacent pairs, return the most frequent one. Ties break by first occurrence, so training is deterministic.
 - \`merge_pair\` — walk the list once, replacing every occurrence of the pair with the new id.
@@ -42,6 +117,33 @@ Tokenizers also split in places that surprise people. "unhappiness" is not one t
 - \`decode\` — rebuild the bytes from the ids and decode to text.
 
 > Why it matters in production: before any LLM call, count the tokens. A cost estimator, a context budget and a truncation rule all need token counts, not character counts. Cutting a document at 16,000 characters to fit a 4,000-token window is wrong in both directions — you can cut mid-token and still overflow the window.`,
+      examples: [
+        {
+          title: "Find the most frequent pair",
+          code: String.raw`def most_frequent_pair(ids):
+    if len(ids) < 2:
+        return None
+    counts = {}
+    order = []
+    for i in range(len(ids) - 1):
+        pair = (ids[i], ids[i + 1])
+        if pair not in counts:
+            counts[pair] = 0
+            order.append(pair)
+        counts[pair] += 1
+    best = order[0]
+    for pair in order[1:]:
+        if counts[pair] > counts[best]:
+            best = pair
+    return best
+
+print(most_frequent_pair([97, 97, 98, 97, 97]))
+print(most_frequent_pair([65]))`,
+          expectedOutput: "(97, 97)\nNone",
+        },
+      ],
+    },
+  ],
   challenge: {
     title: "Implement a toy BPE tokenizer",
     prompt: `Implement the five functions below. The tests check each one against a fixed corpus, so tie-breaking matters: when two pairs are equally frequent, \`most_frequent_pair\` returns the one that appears first.`,

@@ -11,21 +11,99 @@ export const day09: DayContent = {
   title: "Python: async and concurrency",
   concept: "Semaphore-limited parallel fetching",
   minutes: 80,
-  lesson: `# Python: async and concurrency
+  sections: [
+    {
+      heading: "One call at a time is slow",
+      text: `An LLM application rarely makes one call. It makes many: ten documents to embed, five prompts to evaluate, a batch of user requests to serve. Run them one at a time and you wait for each round trip in turn; run them all at once and you hit the provider's rate limit. The answer is bounded concurrency: many in flight, but never more than a fixed number.
 
-An LLM application rarely makes one call. It makes many: ten documents to embed, five prompts to evaluate, a batch of user requests to serve. Run them one at a time and you wait for each round trip in turn; run them all at once and you hit the provider's rate limit. The answer is bounded concurrency: many in flight, but never more than a fixed number.
+\`asyncio\` is Python's way of writing code that waits without blocking. An \`async def\` function returns a coroutine; \`await\` pauses it until the thing it waited for is ready, and other work runs in the meantime.`,
+      examples: [
+        {
+          title: "Await one call",
+          code: String.raw`import asyncio
 
-## The three pieces
+async def fetch(key):
+    await asyncio.sleep(0)
+    return f"result for {key}"
 
-- **asyncio** — Python's way of writing code that waits without blocking. An \`async def\` function returns a coroutine; \`await\` pauses it until the thing it waited for is ready, and other work runs in the meantime.
-- **asyncio.gather** — runs several coroutines together and returns their results in the order the tasks were given, not the order they finished. Order matters: the caller asked for keys in a sequence and expects answers in the same sequence.
-- **asyncio.Semaphore** — the bound. Each task acquires the semaphore before calling out and releases it when done, so at most \`limit\` calls are in flight at any moment. The semaphore is what turns "all at once" into "all at once, up to three".
+print(asyncio.run(fetch("a")))`,
+          expectedOutput: "result for a",
+        },
+        {
+          title: "Await inside a loop",
+          code: String.raw`import asyncio
 
-## The classic mistake
+async def fetch(key):
+    await asyncio.sleep(0.01)
+    return key.upper()
 
-Awaiting each call inside the loop — \`for k in keys: results.append(await fetch(k))\` — looks concurrent and is not. Each await waits for that call to finish before the next one starts, so the whole batch takes the sum of the latencies. Concurrency comes from creating the tasks first and gathering them after.
+async def main():
+    results = []
+    for key in ["a", "b", "c"]:
+        results.append(await fetch(key))
+    return results
+
+print(asyncio.run(main()))`,
+          expectedOutput: "['A', 'B', 'C']",
+        },
+      ],
+    },
+    {
+      heading: "Gather keeps the order",
+      text: `\`asyncio.gather\` runs several coroutines together and returns their results in the order the tasks were given, not the order they finished. Order matters: the caller asked for keys in a sequence and expects answers in the same sequence.`,
+      examples: [
+        {
+          title: "Results come back in task order",
+          code: String.raw`import asyncio
+
+async def fetch(key, delay):
+    await asyncio.sleep(delay)
+    return key.upper()
+
+async def main():
+    return await asyncio.gather(
+        fetch("a", 0.03),
+        fetch("b", 0.01),
+        fetch("c", 0.02),
+    )
+
+print(asyncio.run(main()))`,
+          expectedOutput: "['A', 'B', 'C']",
+        },
+      ],
+    },
+    {
+      heading: "A semaphore sets the bound",
+      text: `\`asyncio.Semaphore\` is the bound. Each task acquires the semaphore before calling out and releases it when done, so at most \`limit\` calls are in flight at any moment. The semaphore is what turns "all at once" into "all at once, up to three".
 
 > Why it matters in production: embedding a thousand documents, evaluating a prompt across a test set, or serving a queue of user requests all come down to this shape — gather plus a semaphore. The limit is usually the provider's rate limit, and getting it wrong means either a slow pipeline or a 429 storm.`,
+      examples: [
+        {
+          title: "At most two in flight",
+          code: String.raw`import asyncio
+
+async def fetch(sem, key, state):
+    async with sem:
+        state["in_flight"] += 1
+        state["max"] = max(state["max"], state["in_flight"])
+        await asyncio.sleep(0.01)
+        state["in_flight"] -= 1
+        return key.upper()
+
+async def main():
+    sem = asyncio.Semaphore(2)
+    state = {"in_flight": 0, "max": 0}
+    results = await asyncio.gather(*[fetch(sem, k, state) for k in "abcd"])
+    return results, state["max"]
+
+results, peak = asyncio.run(main())
+print(results)
+print("peak in flight:", peak)`,
+          expectedOutput: "['A', 'B', 'C', 'D']\npeak in flight: 2",
+        },
+      ],
+    },
+  ],
   challenge: {
     title: "Semaphore-limited parallel fetching",
     prompt: `Implement \`fetch_all\` (and the \`asyncio.run\` wrapper \`run_fetch_all\`). Fetch every key with at most \`limit\` calls in flight, and return the results in the order the keys were given. One failing fetch must fail the whole batch.`,

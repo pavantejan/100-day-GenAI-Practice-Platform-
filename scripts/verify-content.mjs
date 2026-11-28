@@ -77,6 +77,33 @@ for (const file of files) {
       console.log(out.slice(0, 2000));
     }
   }
+
+  // TryIt examples: each must run cleanly and print exactly its stored
+  // expected output. `code:` blocks only exist in sections (challenge /
+  // bug-hunt code uses starter / solution / tests keys), so a global scan
+  // of the file is safe; the Nth code block pairs with the Nth
+  // expectedOutput string in file order.
+  const tryItCode = [...text.matchAll(/code: String\.raw`([\s\S]*?)`/g)].map((m) => m[1]);
+  const tryItExpected = [...text.matchAll(/expectedOutput: ("(?:[^"\\]|\\.)*")/g)].map((m) =>
+    JSON.parse(m[1]),
+  );
+  if (tryItCode.length !== tryItExpected.length) {
+    console.log(
+      `  FAIL ${file} — TryIt blocks mismatched (${tryItCode.length} code blocks, ${tryItExpected.length} expected outputs)`,
+    );
+    failures += 1;
+  }
+  tryItCode.forEach((code, i) => {
+    const expected = tryItExpected[i];
+    if (expected === undefined) return;
+    const { ok, out } = runPython(code);
+    const match = ok && out.replace(/\s+$/, "") === expected.replace(/\s+$/, "");
+    console.log(`  ${match ? "PASS" : "FAIL"} ${file} — TryIt example ${i + 1}`);
+    if (!match) {
+      failures += 1;
+      console.log(`  expected:\n${expected}\n  got:\n${out.slice(0, 2000)}`);
+    }
+  });
 }
 
 if (files.length === 0) {

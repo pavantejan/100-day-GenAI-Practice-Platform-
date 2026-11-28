@@ -13,32 +13,84 @@ export const day04: DayContent = {
   title: "Transformer block anatomy",
   concept: "One Transformer block, attention plus FFN plus norms",
   minutes: 80,
-  lesson: `# Transformer block anatomy
-
-One Transformer block is the whole model, repeated. It has two sublayers, each wrapped in a residual connection, and each sublayer is preceded by a layer norm:
+  sections: [
+    {
+      heading: "One block, repeated",
+      text: `One Transformer block is the whole model, repeated. It has two sublayers, each wrapped in a residual connection, and each sublayer is preceded by a layer norm:
 
 \`\`\`
 x = x + attention(layernorm(x))
 x = x + feedforward(layernorm(x))
 \`\`\`
 
-That is the pre-norm block — the layout every modern model uses.
+That is the pre-norm block — the layout every modern model uses.`,
+      examples: [
+        {
+          title: "A residual connection",
+          code: String.raw`x = [1.0, 2.0, 3.0]
 
-## The three parts
+def sublayer(v):
+    return [0.1 * n for n in v]
 
-- **Self-attention** lets each position gather information from every other position. You built it yesterday.
+out = [a + b for a, b in zip(x, sublayer(x))]
+print(out)
+print("the input survives the layer:", out[0] > x[0])`,
+          expectedOutput: "[1.1, 2.2, 3.3]\nthe input survives the layer: True",
+        },
+      ],
+    },
+    {
+      heading: "The three parts",
+      text: `- **Self-attention** lets each position gather information from every other position. You built it yesterday.
 - **The feed-forward network (FFN)** works on each position on its own: a linear layer up to a wider dimension, a ReLU, and a linear layer back down. It is where most of the parameters live, and it is the only place a position's representation gets transformed without talking to other positions.
-- **Residual connections** add each sublayer's output back to its input. Without them, the signal would wash out through dozens of layers. With them, a layer only has to learn what to *change*, and the gradient has a direct path back.
+- **Residual connections** add each sublayer's output back to its input. Without them, the signal would wash out through dozens of layers. With them, a layer only has to learn what to *change*, and the gradient has a direct path back.`,
+      examples: [
+        {
+          title: "ReLU keeps the positives",
+          code: String.raw`def relu(v):
+    return [max(0.0, n) for n in v]
 
-## Layer norm
+print(relu([-2.0, 0.0, 3.0]))`,
+          expectedOutput: "[0.0, 0.0, 3.0]",
+        },
+        {
+          title: "Feed-forward, up and back down",
+          code: String.raw`import numpy as np
 
-Layer norm standardises each position's vector to zero mean and unit variance, over its own features — not across the batch. It keeps activations in a range where the next layer can learn, whatever the scale of the input was. It has no learned parameters in this toy version; real models add a per-feature scale and shift.
+x = np.array([1.0, 2.0])
+up = np.array([[1.0, 0.0, 1.0], [0.0, 1.0, 1.0]])
+down = np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]])
+hidden = np.maximum(0, x @ up)
+print("wider:", hidden.tolist())
+print("back down:", (hidden @ down).tolist())`,
+          expectedOutput: "wider: [1.0, 2.0, 3.0]\nback down: [4.0, 5.0]",
+        },
+      ],
+    },
+    {
+      heading: "Layer norm",
+      text: `Layer norm standardises each position's vector to zero mean and unit variance, over its own features — not across the batch. It keeps activations in a range where the next layer can learn, whatever the scale of the input was. It has no learned parameters in this toy version; real models add a per-feature scale and shift.
 
-## Why it matters in production
+> Why it matters in production: when a model misbehaves, the block is where you look. Vanishing signal points at the residuals, unstable activations point at the norms, and a layer that contributes nothing shows up as an attention map that never changes. Knowing what each part is for turns "the model is bad" into a checkable hypothesis. Pre-norm versus post-norm is not trivia either: post-norm (norm after the residual) was the original Transformer; pre-norm trains more stably at depth, which is why the models you run at work use it.`,
+      examples: [
+        {
+          title: "Normalise one position",
+          code: String.raw`import numpy as np
 
-When a model misbehaves, the block is where you look. Vanishing signal points at the residuals, unstable activations point at the norms, and a layer that contributes nothing shows up as an attention map that never changes. Knowing what each part is for turns "the model is bad" into a checkable hypothesis.
+def layernorm(x, eps=1e-5):
+    mean = np.mean(x, axis=-1, keepdims=True)
+    var = np.var(x, axis=-1, keepdims=True)
+    return (x - mean) / np.sqrt(var + eps)
 
-> Why it matters in production: pre-norm versus post-norm is not trivia. Post-norm (norm after the residual) was the original Transformer; pre-norm trains more stably at depth, which is why the models you run at work use it.`,
+out = layernorm(np.array([1.0, 2.0, 3.0]))
+print(np.round(out, 4).tolist())
+print("mean:", round(float(np.mean(out)), 6))
+print("std:", round(float(np.std(out)), 6))`,
+          expectedOutput: "[-1.2247, 0.0, 1.2247]\nmean: 0.0\nstd: 0.999993",
+        },
+      ],
+    },
+  ],
   challenge: {
     title: "Implement one Transformer block",
     prompt: `Implement \`layernorm\`, \`relu\` and \`transformer_block\` with NumPy. The block is pre-norm: normalise before each sublayer, add the residual after it. \`softmax\` is given. The parameter dict holds \`Wq, Wk, Wv, Wo, W1, b1, W2, b2\`.`,

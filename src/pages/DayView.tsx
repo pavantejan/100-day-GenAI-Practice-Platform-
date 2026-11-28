@@ -1,12 +1,17 @@
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, BookOpen, Check } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Check, Laptop } from "lucide-react";
 import { useProgress } from "../progress/ProgressContext";
 import { getDay, getDayMeta } from "../content";
 import { dayXp, isDayComplete } from "../engine/rules";
 import { renderMarkdown } from "../lib/markdown";
 import { CodeRunner } from "../components/CodeRunner";
 import { QuizBlock } from "../components/QuizBlock";
+import { TryIt } from "../components/TryIt";
 import { Card, Pill, ProgressRule } from "../components/ui";
+
+function scrollToSection(index: number) {
+  document.getElementById(`section-${index}`)?.scrollIntoView({ behavior: "smooth" });
+}
 
 export function DayView() {
   const params = useParams();
@@ -94,6 +99,8 @@ export function DayView() {
     );
   }
 
+  const sections = content.sections;
+
   return (
     <div className="rise-in space-y-6">
       <div>
@@ -122,9 +129,93 @@ export function DayView() {
         </Card>
       )}
 
-      <section>
-        <div className="lesson" dangerouslySetInnerHTML={{ __html: renderMarkdown(content.lesson) }} />
-        <div className="mt-4">
+      {/* Section index — one idea per line, jump to any section. */}
+      <nav aria-label="In this day" className="rounded-xl border border-line bg-card px-4 py-3">
+        <p className="text-xs font-medium text-ink3" style={{ letterSpacing: "0.04em" }}>
+          In this day
+        </p>
+        <ol className="mt-2 space-y-1">
+          {sections.map((s, i) => (
+            <li key={i}>
+              <button
+                type="button"
+                onClick={() => scrollToSection(i)}
+                className="flex items-baseline gap-2 text-left text-sm text-ink2 transition-colors hover:text-accent"
+              >
+                <span className="font-mono text-xs tabular-nums text-ink3">{i + 1}.</span>
+                {s.heading}
+              </button>
+            </li>
+          ))}
+          <li>
+            <button
+              type="button"
+              onClick={() => scrollToSection(sections.length)}
+              className="flex items-baseline gap-2 text-left text-sm text-ink2 transition-colors hover:text-accent"
+            >
+              <span className="font-mono text-xs tabular-nums text-ink3">{sections.length + 1}.</span>
+              Exercises
+            </button>
+          </li>
+        </ol>
+      </nav>
+
+      {sections.map((section, i) => (
+        <section key={i} id={`section-${i}`} className="scroll-mt-4 space-y-4">
+          <h2 className="text-lg font-medium leading-snug text-ink">{section.heading}</h2>
+          <div
+            className="lesson"
+            dangerouslySetInnerHTML={{ __html: renderMarkdown(section.text) }}
+          />
+          {section.examples.map((example, j) => (
+            <TryIt key={j} example={example} />
+          ))}
+          <div className="flex items-center justify-between pt-1">
+            {i > 0 ? (
+              <button
+                type="button"
+                onClick={() => scrollToSection(i - 1)}
+                className="inline-flex items-center gap-2 text-sm text-ink2 transition-colors hover:text-ink"
+              >
+                <ArrowLeft size={16} strokeWidth={1.5} aria-hidden />
+                {sections[i - 1].heading}
+              </button>
+            ) : (
+              <span />
+            )}
+            {i < sections.length - 1 ? (
+              <button
+                type="button"
+                onClick={() => scrollToSection(i + 1)}
+                className="inline-flex items-center gap-2 text-sm text-ink2 transition-colors hover:text-ink"
+              >
+                {sections[i + 1].heading}
+                <ArrowRight size={16} strokeWidth={1.5} aria-hidden />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => scrollToSection(sections.length)}
+                className="inline-flex items-center gap-2 text-sm text-ink2 transition-colors hover:text-ink"
+              >
+                Exercises
+                <ArrowRight size={16} strokeWidth={1.5} aria-hidden />
+              </button>
+            )}
+          </div>
+        </section>
+      ))}
+
+      <section id={`section-${sections.length}`} className="scroll-mt-4 space-y-6">
+        <div>
+          <h2 className="text-lg font-medium leading-snug text-ink">Exercises</h2>
+          <p className="mt-1 text-sm text-ink2">
+            The graded part of the day: a coding challenge, a bug hunt, then the quiz.
+            {dp?.lessonDone ? null : " Mark the lesson as read below for 10 XP."}
+          </p>
+        </div>
+
+        <div>
           {dp?.lessonDone ? (
             <p className="flex items-center gap-2 text-sm text-good">
               <Check size={16} strokeWidth={1.5} aria-hidden />
@@ -141,15 +232,27 @@ export function DayView() {
             </button>
           )}
         </div>
-      </section>
 
-      {content.challenge && (
-        <CodeRunner day={content.day} kind="challenge" exercise={content.challenge} />
-      )}
-      {content.bugHunt && (
-        <CodeRunner day={content.day} kind="bugHunt" exercise={content.bugHunt} />
-      )}
-      {content.quiz && <QuizBlock day={content.day} quiz={content.quiz} />}
+        {content.challenge && (
+          <div>
+            <p className="mb-2 flex items-center gap-2 text-xs text-ink3 md:hidden">
+              <Laptop size={14} strokeWidth={1.5} aria-hidden />
+              Best on a laptop — the editor works here, but a real keyboard helps.
+            </p>
+            <CodeRunner day={content.day} kind="challenge" exercise={content.challenge} />
+          </div>
+        )}
+        {content.bugHunt && (
+          <div>
+            <p className="mb-2 flex items-center gap-2 text-xs text-ink3 md:hidden">
+              <Laptop size={14} strokeWidth={1.5} aria-hidden />
+              Best on a laptop — the editor works here, but a real keyboard helps.
+            </p>
+            <CodeRunner day={content.day} kind="bugHunt" exercise={content.bugHunt} />
+          </div>
+        )}
+        {content.quiz && <QuizBlock day={content.day} quiz={content.quiz} />}
+      </section>
 
       {nav}
     </div>

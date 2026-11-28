@@ -11,21 +11,120 @@ export const day08: DayContent = {
   title: "Python: generators and streaming",
   concept: "SSE parsing and streamed text assembly",
   minutes: 80,
-  lesson: `# Python: generators and streaming
+  sections: [
+    {
+      heading: "Answers arrive in pieces",
+      text: `An LLM that streams its answer sends a sequence of small events, not one big response. Your code has to consume that sequence as it arrives — show the user the first words while the rest is still generating — and it has to do it without holding the whole answer in memory twice. That is what generators are for: a function that yields one piece at a time, pausing between pieces, resuming when the next piece is asked for.`,
+      examples: [
+        {
+          title: "Yield one piece at a time",
+          code: String.raw`def stream_words():
+    yield "Hello"
+    yield " "
+    yield "world"
 
-An LLM that streams its answer sends a sequence of small events, not one big response. Your code has to consume that sequence as it arrives — show the user the first words while the rest is still generating — and it has to do it without holding the whole answer in memory twice. That is what generators are for: a function that yields one piece at a time, pausing between pieces, resuming when the next piece is asked for.
+print("".join(stream_words()))
+print(type(stream_words()).__name__)`,
+          expectedOutput: "Hello world\ngenerator",
+        },
+        {
+          title: "A generator builds nothing up front",
+          code: String.raw`def big():
+    n = 0
+    while True:
+        yield n
+        n += 1
 
-## Server-Sent Events
+g = big()
+print([next(g) for _ in range(3)])
+print("it never built the whole list")`,
+          expectedOutput: "[0, 1, 2]\nit never built the whole list",
+        },
+      ],
+    },
+    {
+      heading: "Server-Sent Events",
+      text: `Streaming APIs usually speak SSE: text lines, one event per group of lines. A line starting with \`data:\` carries payload (usually JSON); a blank line ends the event; lines starting with \`:\` are comments and are ignored. The parser is a small state machine: accumulate \`data:\` lines until a blank line, then yield the parsed event.
 
-Streaming APIs usually speak SSE: text lines, one event per group of lines. A line starting with \`data:\` carries payload (usually JSON); a blank line ends the event; lines starting with \`:\` are comments and are ignored. The parser is a small state machine: accumulate \`data:\` lines until a blank line, then yield the parsed event.
+Two details are easy to miss. First, a single event's data can span several \`data:\` lines — join them with newlines before parsing. Second, the stream often ends without a trailing blank line, so the last event must be flushed when the input runs out. A parser that forgets the flush silently drops the final chunk of every answer.`,
+      examples: [
+        {
+          title: "Parse two events",
+          code: String.raw`import json
 
-Two details are easy to miss. First, a single event's data can span several \`data:\` lines — join them with newlines before parsing. Second, the stream often ends without a trailing blank line, so the last event must be flushed when the input runs out. A parser that forgets the flush silently drops the final chunk of every answer.
+def parse_sse(text):
+    events = []
+    data_lines = []
+    for line in text.splitlines():
+        if line.startswith(":"):
+            continue
+        if line.startswith("data:"):
+            data_lines.append(line[5:].strip())
+        elif line == "":
+            if data_lines:
+                events.append(json.loads("\n".join(data_lines)))
+                data_lines = []
+    if data_lines:
+        events.append(json.loads("\n".join(data_lines)))
+    return events
 
-## Assembling text
+stream = 'data: {"t": "Hello"}\n\ndata: {"t": " world"}\n'
+print(parse_sse(stream))`,
+          expectedOutput: "[{'t': 'Hello'}, {'t': ' world'}]",
+        },
+        {
+          title: "The last event still counts",
+          code: String.raw`import json
 
-Each event carries a delta — a fragment of the answer. Assembling the text means walking the events, pulling out the content when it is there, and skipping the events that carry none (the first event often has an empty delta, the last carries a finish reason instead of text). The result is a generator of strings, and the caller joins them or prints them as they arrive.
+def parse_sse(text):
+    events = []
+    data_lines = []
+    for line in text.splitlines():
+        if line.startswith(":"):
+            continue
+        if line.startswith("data:"):
+            data_lines.append(line[5:].strip())
+        elif line == "":
+            if data_lines:
+                events.append(json.loads("\n".join(data_lines)))
+                data_lines = []
+    if data_lines:
+        events.append(json.loads("\n".join(data_lines)))
+    return events
+
+stream = 'data: {"t": "Hello"}\n'
+print(parse_sse(stream))`,
+          expectedOutput: "[{'t': 'Hello'}]",
+        },
+      ],
+    },
+    {
+      heading: "Assembling text",
+      text: `Each event carries a delta — a fragment of the answer. Assembling the text means walking the events, pulling out the content when it is there, and skipping the events that carry none (the first event often has an empty delta, the last carries a finish reason instead of text). The result is a generator of strings, and the caller joins them or prints them as they arrive.
 
 > Why it matters in production: streaming is the difference between a chat UI that feels instant and one that feels frozen for ten seconds. It also changes error handling — a failure halfway through a stream means a partial answer is already on screen, so the UI has to say so. Generators keep the memory profile flat no matter how long the answer is.`,
+      examples: [
+        {
+          title: "Join the deltas",
+          code: String.raw`def assemble(events):
+    for event in events:
+        delta = event.get("choices", [{}])[0].get("delta", {})
+        text = delta.get("content")
+        if text:
+            yield text
+
+events = [
+    {"choices": [{"delta": {}}]},
+    {"choices": [{"delta": {"content": "Hello"}}]},
+    {"choices": [{"delta": {"content": " world"}}]},
+    {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+]
+print("".join(assemble(events)))`,
+          expectedOutput: "Hello world",
+        },
+      ],
+    },
+  ],
   challenge: {
     title: "Parse SSE events and assemble streamed text",
     prompt: `Implement \`parse_sse\` and \`stream_text\`. \`parse_sse\` yields parsed JSON dicts: \`data:\` lines accumulate, a blank line ends an event, comment lines are ignored, and a final event with no trailing blank line is still yielded. \`stream_text\` yields the content of each event's first choice delta, skipping events with no content.`,

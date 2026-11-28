@@ -11,26 +11,139 @@ export const day07: DayContent = {
   title: "Python: decorators and context managers",
   concept: "Retry decorator with backoff and jitter",
   minutes: 80,
-  lesson: `# Python: decorators and context managers
+  sections: [
+    {
+      heading: "A decorator adds behaviour",
+      text: `A decorator is a function that takes a function and returns a new one. That one sentence covers most of what decorators are for: add behaviour — logging, timing, retries, caching — without touching the function itself. The function keeps its job; the decorator adds the policy around it.`,
+      examples: [
+        {
+          title: "Log before and after",
+          code: String.raw`def log_calls(fn):
+    def wrapper(*args, **kwargs):
+        print("calling", fn.__name__)
+        result = fn(*args, **kwargs)
+        print("done:", result)
+        return result
+    return wrapper
 
-A decorator is a function that takes a function and returns a new one. That one sentence covers most of what decorators are for: add behaviour — logging, timing, retries, caching — without touching the function itself. The function keeps its job; the decorator adds the policy around it.
+@log_calls
+def add(a, b):
+    return a + b
 
-## Retry, done properly
+add(2, 3)`,
+          expectedOutput: "calling add\ndone: 5",
+        },
+        {
+          title: "functools.wraps keeps the name",
+          code: String.raw`import functools
 
-LLM calls fail. Rate limits, timeouts, transient 500s. A retry decorator turns "call it again" into a policy with four knobs:
+def plain(fn):
+    def wrapper(*args, **kwargs):
+        return fn(*args, **kwargs)
+    return wrapper
+
+def wrapped(fn):
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        return fn(*args, **kwargs)
+    return wrapper
+
+@plain
+def first():
+    pass
+
+@wrapped
+def second():
+    pass
+
+print(first.__name__)
+print(second.__name__)`,
+          expectedOutput: "wrapper\nsecond",
+        },
+      ],
+    },
+    {
+      heading: "Retry, done properly",
+      text: `LLM calls fail. Rate limits, timeouts, transient 500s. A retry decorator turns "call it again" into a policy with four knobs:
 
 - **max_attempts** — how many tries in total, including the first.
 - **base_delay and backoff** — the wait grows: 0.1s, 0.2s, 0.4s. Exponential backoff is what keeps a struggling service from being hammered by every client at once.
 - **jitter** — a small random addition to each delay, so a thousand clients that failed together do not all retry at the same instant.
 - **exceptions** — which errors are worth retrying. A rate limit is; a bad API key is not. Retrying an error that will never succeed is just a slower failure.
 
-Two details matter. First, \`functools.wraps\` copies the original function's name and docstring onto the wrapper — without it, every decorated function reports its name as "wrapper" in logs and tracebacks. Second, the decorator must take its timing functions as parameters (here \`sleep_fn\` and \`rand_fn\`), or the delays cannot be tested without actually waiting.
+Two details matter. First, \`functools.wraps\` copies the original function's name and docstring onto the wrapper — without it, every decorated function reports its name as "wrapper" in logs and tracebacks. Second, the decorator must take its timing functions as parameters (here \`sleep_fn\` and \`rand_fn\`), or the delays cannot be tested without actually waiting.`,
+      examples: [
+        {
+          title: "Backoff grows the wait",
+          code: String.raw`base_delay = 0.1
+delays = [round(base_delay * (2 ** i), 2) for i in range(3)]
+print(delays)`,
+          expectedOutput: "[0.1, 0.2, 0.4]",
+        },
+        {
+          title: "A flaky call that succeeds on try 3",
+          code: String.raw`import functools
 
-## The failure mode to remember
+def retry(max_attempts):
+    def decorator(fn):
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            tries = 0
+            while True:
+                tries += 1
+                try:
+                    return fn(*args, **kwargs)
+                except ValueError:
+                    if tries >= max_attempts:
+                        raise
+        return wrapper
+    return decorator
 
-The most common retry bug is the silent one: the final failure is caught and the function returns \`None\` instead of raising. The caller then treats "no result" as a result, and the real error — the rate limit, the timeout — never reaches the logs. A retry that gives up must raise, always.
+calls = {"n": 0}
+
+@retry(max_attempts=3)
+def flaky():
+    calls["n"] += 1
+    if calls["n"] < 3:
+        raise ValueError("rate limited")
+    return "ok"
+
+print(flaky())
+print("tries:", calls["n"])`,
+          expectedOutput: "ok\ntries: 3",
+        },
+      ],
+    },
+    {
+      heading: "The failure mode to remember",
+      text: `The most common retry bug is the silent one: the final failure is caught and the function returns \`None\` instead of raising. The caller then treats "no result" as a result, and the real error — the rate limit, the timeout — never reaches the logs. A retry that gives up must raise, always.
 
 > Why it matters in production: every LLM call you make at work goes through a retry policy like this one. The difference between a resilient client and a flaky one is rarely the model — it is the backoff, the jitter, and the decision about which errors deserve a second try.`,
+      examples: [
+        {
+          title: "Swallowing the error hides it",
+          code: String.raw`def retry_swallow(fn):
+    try:
+        return fn()
+    except ValueError:
+        return None
+
+def retry_raise(fn):
+    return fn()
+
+def boom():
+    raise ValueError("rate limited")
+
+print("swallow gives:", retry_swallow(boom))
+try:
+    retry_raise(boom)
+except ValueError as e:
+    print("raise gives:", e)`,
+          expectedOutput: "swallow gives: None\nraise gives: rate limited",
+        },
+      ],
+    },
+  ],
   challenge: {
     title: "Retry decorator with backoff and jitter",
     prompt: `Implement \`retry\` as a decorator factory. Delays grow exponentially from \`base_delay\` by \`backoff\`, plus a random jitter up to \`jitter\`. Only the listed \`exceptions\` are retried; anything else raises immediately. The final failure must raise — never return None. \`sleep_fn\` and \`rand_fn\` are injectable so the timing can be tested.`,

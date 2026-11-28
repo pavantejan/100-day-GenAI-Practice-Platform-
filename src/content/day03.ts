@@ -13,13 +13,26 @@ export const day03: DayContent = {
   title: "Attention, intuitively then mathematically",
   concept: "Scaled dot-product attention in NumPy",
   minutes: 80,
-  lesson: `# Attention, intuitively then mathematically
+  sections: [
+    {
+      heading: "Attention is retrieval",
+      text: `Attention is retrieval. Each position in the sequence asks a question — the query — and compares it against every other position's key. The positions whose keys match best get the most weight, and the output is a weighted sum of their values. It is the same shape as yesterday's nearest-neighbour search, except the weights are soft and the whole thing is differentiable.`,
+      examples: [
+        {
+          title: "Weights from scores",
+          code: String.raw`import math
 
-Attention is retrieval. Each position in the sequence asks a question — the query — and compares it against every other position's key. The positions whose keys match best get the most weight, and the output is a weighted sum of their values. It is the same shape as yesterday's nearest-neighbour search, except the weights are soft and the whole thing is differentiable.
-
-## The formula
-
-\`\`\`
+scores = [1.0, 2.0, 3.0]
+weights = [math.exp(s) / sum(math.exp(x) for x in scores) for s in scores]
+print([round(w, 4) for w in weights])
+print("they sum to", round(sum(weights), 4))`,
+          expectedOutput: "[0.09, 0.2447, 0.6652]\nthey sum to 1.0",
+        },
+      ],
+    },
+    {
+      heading: "The formula",
+      text: `\`\`\`
 scores = Q @ K.T / sqrt(d)
 weights = softmax(scores)
 output = weights @ V
@@ -28,17 +41,80 @@ output = weights @ V
 - **Q, K, V** are the query, key and value matrices, one row per position.
 - **Scores** are dot products: how well each query matches each key.
 - **Softmax** turns each row of scores into weights that sum to 1.
-- **The output** mixes the value vectors by those weights.
+- **The output** mixes the value vectors by those weights.`,
+      examples: [
+        {
+          title: "Softmax, step by step",
+          code: String.raw`import numpy as np
 
-## Why divide by the square root of d
+def softmax(x, axis=-1):
+    x = x - np.max(x, axis=axis, keepdims=True)
+    e = np.exp(x)
+    return e / np.sum(e, axis=axis, keepdims=True)
 
-A dot product of two random vectors of dimension \`d\` has variance \`d\` — the scores grow with dimension. With \`d = 64\` and ordinary weights, unscaled scores land far apart, softmax saturates to nearly one-hot, and the gradients through it vanish. Dividing by \`sqrt(d)\` keeps the scores in a range where softmax still spreads weight across positions and learning can happen.
+print(softmax(np.array([1.0, 2.0, 3.0])).round(4).tolist())
+rows = softmax(np.array([[1.0, 2.0, 3.0], [0.5, 0.5, 0.5]]), axis=-1)
+print([round(float(s), 6) for s in rows.sum(axis=-1).tolist()])`,
+          expectedOutput: "[0.09, 0.2447, 0.6652]\n[1.0, 1.0]",
+        },
+        {
+          title: "Attention on two positions",
+          code: String.raw`import numpy as np
 
-## Softmax, done safely
+def softmax(x, axis=-1):
+    x = x - np.max(x, axis=axis, keepdims=True)
+    e = np.exp(x)
+    return e / np.sum(e, axis=axis, keepdims=True)
+
+def attention(Q, K, V):
+    d = K.shape[-1]
+    scores = Q @ K.T / np.sqrt(d)
+    weights = softmax(scores, axis=-1)
+    return weights @ V
+
+Q = np.array([[1.0, 0.0], [0.0, 1.0]])
+K = np.array([[1.0, 0.0], [0.0, 1.0]])
+V = np.array([[1.0, 2.0], [3.0, 4.0]])
+print(np.round(attention(Q, K, V), 4).tolist())`,
+          expectedOutput: "[[1.6605, 2.6605], [2.3395, 3.3395]]",
+        },
+      ],
+    },
+    {
+      heading: "Keep the numbers in range",
+      text: `A dot product of two random vectors of dimension \`d\` has variance \`d\` — the scores grow with dimension. With \`d = 64\` and ordinary weights, unscaled scores land far apart, softmax saturates to nearly one-hot, and the gradients through it vanish. Dividing by \`sqrt(d)\` keeps the scores in a range where softmax still spreads weight across positions and learning can happen.
 
 Softmax exponentiates its inputs, and \`exp(1000)\` overflows. The fix is to subtract the row maximum first — it does not change the result, because softmax is invariant to adding a constant to a row, and it keeps every exponent at or below zero.
 
 > Why it matters in production: the scores matrix is sequence-by-sequence, so attention cost grows quadratically with context length. That is the real reason long contexts are expensive, and why chunking and retrieval exist — you cannot afford to attend to everything.`,
+      examples: [
+        {
+          title: "exp(1000) overflows",
+          code: String.raw`import math
+
+try:
+    print(math.exp(1000))
+except OverflowError as e:
+    print("overflow:", e)
+
+print(math.exp(1000 - 1001))`,
+          expectedOutput: "overflow: math range error\n0.36787944117144233",
+        },
+        {
+          title: "Subtract the max first",
+          code: String.raw`import numpy as np
+
+def softmax(x):
+    x = x - np.max(x)
+    e = np.exp(x)
+    return e / np.sum(e)
+
+print(np.round(softmax(np.array([1000.0, 1001.0])), 4).tolist())`,
+          expectedOutput: "[0.2689, 0.7311]",
+        },
+      ],
+    },
+  ],
   challenge: {
     title: "Scaled dot-product attention in NumPy",
     prompt: `Implement \`softmax\` and \`attention\` with NumPy. \`softmax\` must be numerically stable (subtract the row max first). \`attention\` divides the scores by the square root of the key dimension before the softmax.`,

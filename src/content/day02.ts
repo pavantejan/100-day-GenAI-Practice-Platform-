@@ -11,13 +11,35 @@ export const day02: DayContent = {
   title: "Embeddings and vector spaces",
   concept: "Cosine similarity and nearest neighbours",
   minutes: 80,
-  lesson: `# Embeddings and vector spaces
+  sections: [
+    {
+      heading: "Words become points",
+      text: `An embedding turns a piece of text into a list of numbers — a point in a high-dimensional space. The idea that makes the whole thing work is simple: texts that mean similar things sit close together, and texts that mean different things sit far apart.
 
-An embedding turns a piece of text into a list of numbers — a point in a high-dimensional space. The idea that makes the whole thing work is simple: texts that mean similar things sit close together, and texts that mean different things sit far apart. Retrieval, semantic search, clustering and dedup are all the same operation once you have the vectors: find the nearest neighbours.
+Retrieval, semantic search, clustering and dedup are all the same operation once you have the vectors: find the nearest neighbours.`,
+      examples: [
+        {
+          title: "A dot product",
+          code: String.raw`def dot(a, b):
+    return sum(x * y for x, y in zip(a, b))
 
-## Cosine similarity
+print(dot([1, 2, 3], [4, 5, 6]))`,
+          expectedOutput: "32",
+        },
+        {
+          title: "A norm is a length",
+          code: String.raw`def norm(a):
+    return sum(x * x for x in a) ** 0.5
 
-The usual measure of closeness is cosine similarity — the cosine of the angle between two vectors:
+print(norm([3, 4]))
+print(norm([0, 0, 0]))`,
+          expectedOutput: "5.0\n0.0",
+        },
+      ],
+    },
+    {
+      heading: "Cosine similarity",
+      text: `The usual measure of closeness is cosine similarity — the cosine of the angle between two vectors:
 
 \`\`\`
 cosine(a, b) = dot(a, b) / (||a|| * ||b||)
@@ -25,17 +47,107 @@ cosine(a, b) = dot(a, b) / (||a|| * ||b||)
 
 It returns 1.0 for identical directions, 0.0 for unrelated (orthogonal) vectors, and -1.0 for exact opposites. The key property is that it ignores magnitude: a long document and a short document on the same topic point in the same direction, so they score the same. Euclidean distance would punish the long document just for being long.
 
-That is also why cosine needs a guard: a zero vector has no direction, and dividing by its length divides by zero. The honest answer for a zero vector is 0.0 — no direction, no similarity.
+That is also why cosine needs a guard: a zero vector has no direction, and dividing by its length divides by zero. The honest answer for a zero vector is 0.0 — no direction, no similarity.`,
+      examples: [
+        {
+          title: "Cosine of two directions",
+          code: String.raw`def dot(a, b):
+    return sum(x * y for x, y in zip(a, b))
 
-## Nearest neighbours
+def norm(a):
+    return sum(x * x for x in a) ** 0.5
 
-Search is a loop with a running best: score every document against the query, keep the highest. \`top_k\` is the same loop with a sort. Nothing here needs a library, which is the point — when the retrieval in your RAG app returns the wrong chunk, the first thing to check is whether the similarity is computed the way you think it is.
+def cosine(a, b):
+    na, nb = norm(a), norm(b)
+    if na == 0 or nb == 0:
+        return 0.0
+    return dot(a, b) / (na * nb)
 
-## Why it matters in production
+print(cosine([1, 0], [1, 0]))
+print(cosine([1, 0], [0, 1]))
+print(cosine([1, 0], [-1, 0]))`,
+          expectedOutput: "1.0\n0.0\n-1.0",
+        },
+        {
+          title: "Magnitude does not matter",
+          code: String.raw`def dot(a, b):
+    return sum(x * y for x, y in zip(a, b))
 
-Every RAG failure starts here. If the wrong chunks come back, the model cannot answer well no matter how good the prompt is. The checks that catch it early: identical vectors must score 1.0, a query must retrieve itself, and short queries must not systematically lose to long documents — that last one is the signature of a similarity that forgot to normalise.
+def norm(a):
+    return sum(x * x for x in a) ** 0.5
 
-> Why it matters in production: embeddings only mean something inside one model's space. A cosine of 0.99 between vectors from two different embedding models means nothing at all — same space, same version, or the comparison is meaningless.`,
+def cosine(a, b):
+    na, nb = norm(a), norm(b)
+    if na == 0 or nb == 0:
+        return 0.0
+    return dot(a, b) / (na * nb)
+
+print(cosine([2, 0], [1, 0]))
+print(cosine([0, 0], [1, 2]))`,
+          expectedOutput: "1.0\n0.0",
+        },
+      ],
+    },
+    {
+      heading: "Nearest neighbours",
+      text: `Search is a loop with a running best: score every document against the query, keep the highest. \`top_k\` is the same loop with a sort. Nothing here needs a library, which is the point — when the retrieval in your RAG app returns the wrong chunk, the first thing to check is whether the similarity is computed the way you think it is.
+
+> Why it matters in production: every RAG failure starts here. If the wrong chunks come back, the model cannot answer well no matter how good the prompt is. The checks that catch it early: identical vectors must score 1.0, a query must retrieve itself, and short queries must not systematically lose to long documents — that last one is the signature of a similarity that forgot to normalise. Embeddings only mean something inside one model's space: a cosine of 0.99 between vectors from two different embedding models means nothing at all.`,
+      examples: [
+        {
+          title: "Find the nearest document",
+          code: String.raw`def dot(a, b):
+    return sum(x * y for x, y in zip(a, b))
+
+def norm(a):
+    return sum(x * x for x in a) ** 0.5
+
+def cosine(a, b):
+    na, nb = norm(a), norm(b)
+    if na == 0 or nb == 0:
+        return 0.0
+    return dot(a, b) / (na * nb)
+
+def nearest(query, docs):
+    if not docs:
+        raise ValueError("no documents to search")
+    best_i, best_s = 0, cosine(query, docs[0])
+    for i in range(1, len(docs)):
+        s = cosine(query, docs[i])
+        if s > best_s:
+            best_i, best_s = i, s
+    return best_i
+
+docs = [[1, 0], [0, 1], [-1, 0]]
+print(nearest([1, 0], docs))
+print(nearest([0, 1], docs))`,
+          expectedOutput: "0\n1",
+        },
+        {
+          title: "Top 2, most similar first",
+          code: String.raw`def dot(a, b):
+    return sum(x * y for x, y in zip(a, b))
+
+def norm(a):
+    return sum(x * x for x in a) ** 0.5
+
+def cosine(a, b):
+    na, nb = norm(a), norm(b)
+    if na == 0 or nb == 0:
+        return 0.0
+    return dot(a, b) / (na * nb)
+
+def top_k(query, docs, k):
+    scored = sorted(range(len(docs)), key=lambda i: cosine(query, docs[i]), reverse=True)
+    return scored[:k]
+
+docs = [[1, 0], [0, 1], [0.9, 0.1], [-1, 0]]
+print(top_k([1, 0], docs, 2))`,
+          expectedOutput: "[0, 2]",
+        },
+      ],
+    },
+  ],
   challenge: {
     title: "Cosine similarity and nearest neighbours from scratch",
     prompt: `Implement \`dot\`, \`norm\`, \`cosine\`, \`nearest\` and \`top_k\` using only the standard library. A zero vector has no direction, so \`cosine\` returns 0.0 for it instead of raising.`,

@@ -11,27 +11,85 @@ export const day05: DayContent = {
   title: "Prompting: roles, instructions, few-shot",
   concept: "A prompt-template library with versioning",
   minutes: 80,
-  lesson: `# Prompting: roles, instructions, few-shot
-
-A prompt is not a magic spell. It is an interface with three parts, and each part has a job:
+  sections: [
+    {
+      heading: "A prompt has three parts",
+      text: `A prompt is not a magic spell. It is an interface with three parts, and each part has a job:
 
 - **System / role** — who the model is and what it may and may not do. This is where constraints live: the output format, the tone, the refusal rules.
 - **Instructions** — what to do with this specific input, in plain imperative language. One task per prompt beats a prompt that does three things.
-- **Few-shot examples** — input and output pairs that show the format and the edge cases. Two good examples beat ten mediocre ones, and the examples teach the format far better than describing it does.
-
-## Why templates, and why versions
-
-Prompts change constantly, and a prompt that worked last week can silently change behaviour when the model behind it changes. So prompts belong in versioned templates, not in string literals scattered through the code:
+- **Few-shot examples** — input and output pairs that show the format and the edge cases. Two good examples beat ten mediocre ones, and the examples teach the format far better than describing it does.`,
+      examples: [
+        {
+          title: "Three parts, one message list",
+          code: String.raw`messages = [
+    {"role": "system", "content": "You summarise documents in three bullet points."},
+    {"role": "user", "content": "Summarise this report."},
+]
+for m in messages:
+    print(m["role"] + ":", m["content"])`,
+          expectedOutput: "system: You summarise documents in three bullet points.\nuser: Summarise this report.",
+        },
+        {
+          title: "Examples teach the format",
+          code: String.raw`examples = [
+    ("The cat sat.", "The cat sat."),
+    ("The dog ran fast.", "The dog ran."),
+]
+for text, summary in examples:
+    print(f"in: {text} -> out: {summary}")`,
+          expectedOutput: "in: The cat sat. -> out: The cat sat.\nin: The dog ran fast. -> out: The dog ran.",
+        },
+      ],
+    },
+    {
+      heading: "Why templates, and why versions",
+      text: `Prompts change constantly, and a prompt that worked last week can silently change behaviour when the model behind it changes. So prompts belong in versioned templates, not in string literals scattered through the code:
 
 - A template names its variables. Rendering with a missing variable is an error, not an empty string — a silent empty variable is a prompt that looks right and behaves wrong.
 - A version bump records what changed and when. When quality drops, you can point at the version that changed and roll back to the one that worked.
-- The library keeps every version. "Latest" is the default, but any version can be fetched by number, which is what makes an A/B test or a rollback possible.
+- The library keeps every version. "Latest" is the default, but any version can be fetched by number, which is what makes an A/B test or a rollback possible.`,
+      examples: [
+        {
+          title: "A missing variable is an error",
+          code: String.raw`template = "Summarise this in {n} bullet points."
 
-## What a good prompt looks like
-
-Short, specific and testable. "Summarise this document" is a wish; "Summarise this document in three bullet points, each under 20 words, in plain language, and say nothing that is not in the document" is a specification. The second one can be checked, which means it can be evaluated, which means it can improve.
+try:
+    print(template.format())
+except KeyError as e:
+    print("render failed:", e)`,
+          expectedOutput: "render failed: 'n'",
+        },
+        {
+          title: "Fetch any version by number",
+          code: String.raw`library = {
+    1: "Summarise this document.",
+    2: "Summarise this document in three bullet points.",
+}
+print("latest:", library[max(library)])
+print("v1:", library[1])`,
+          expectedOutput: "latest: Summarise this document in three bullet points.\nv1: Summarise this document.",
+        },
+      ],
+    },
+    {
+      heading: "What a good prompt looks like",
+      text: `Short, specific and testable. "Summarise this document" is a wish; "Summarise this document in three bullet points, each under 20 words, in plain language, and say nothing that is not in the document" is a specification. The second one can be checked, which means it can be evaluated, which means it can improve.
 
 > Why it matters in production: prompts are the part of the system that changes most often and is reviewed least. A prompt library with versions and a render that fails loudly turns prompt changes from silent regressions into reviewable diffs.`,
+      examples: [
+        {
+          title: "A wish versus a specification",
+          code: String.raw`wish = "Summarise this document"
+spec = "Summarise this document in three bullet points, each under 20 words"
+print("wish:", len(wish.split()), "words")
+print("spec:", len(spec.split()), "words")
+print("the spec names a number:", "three" in spec)`,
+          expectedOutput: "wish: 3 words\nspec: 11 words\nthe spec names a number: True",
+        },
+      ],
+    },
+  ],
   challenge: {
     title: "Build a prompt-template library with versioning",
     prompt: `Implement \`PromptTemplate\` and \`PromptLibrary\`. Rendering with a missing variable must raise \`KeyError\` — never silently substitute an empty string. \`with_version\` returns a new template at the next version and leaves the original untouched.`,

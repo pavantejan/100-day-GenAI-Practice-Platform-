@@ -11,21 +11,70 @@ export const day06: DayContent = {
   title: "Structured output and JSON mode",
   concept: "Schema validation and retry on parse failure",
   minutes: 80,
-  lesson: `# Structured output and JSON mode
+  sections: [
+    {
+      heading: "Free text is a parsing problem",
+      text: `A model that answers in free text is a parsing problem. A model that answers in JSON against a schema is an interface — and interfaces can be validated, tested and retried. That is the whole of this day: never trust the shape of a model's output, always check it, and have a plan for when it is wrong.`,
+      examples: [
+        {
+          title: "Find the JSON inside the prose",
+          code: String.raw`import json
 
-A model that answers in free text is a parsing problem. A model that answers in JSON against a schema is an interface — and interfaces can be validated, tested and retried. That is the whole of this day: never trust the shape of a model's output, always check it, and have a plan for when it is wrong.
-
-## The three steps
-
-1. **Extract.** The model often wraps JSON in prose ("Here is the result: ..."). Find the JSON object inside the text — first \`{\` to last \`}\` — and parse that, not the whole reply.
+reply = 'Here is the result: {"city": "Hyderabad", "temp_c": 28}'
+start = reply.find("{")
+end = reply.rfind("}") + 1
+print(json.loads(reply[start:end]))`,
+          expectedOutput: "{'city': 'Hyderabad', 'temp_c': 28}",
+        },
+      ],
+    },
+    {
+      heading: "The three steps",
+      text: `1. **Extract.** The model often wraps JSON in prose ("Here is the result: ..."). Find the JSON object inside the text — first \`{\` to last \`}\` — and parse that, not the whole reply.
 2. **Validate.** Check the parsed object against the schema: every required field present, every field the right type. A missing field and a wrong type are different failures, and the error should say which.
-3. **Repair and retry.** When parsing or validation fails, repair the text — close an unclosed brace, strip a trailing comma — and try again, a bounded number of times. Then give up loudly. An unbounded retry loop around a model that keeps failing is a billing incident.
+3. **Repair and retry.** When parsing or validation fails, repair the text — close an unclosed brace, strip a trailing comma — and try again, a bounded number of times. Then give up loudly. An unbounded retry loop around a model that keeps failing is a billing incident.`,
+      examples: [
+        {
+          title: "Validate the required fields",
+          code: String.raw`def validate(obj, required):
+    missing = [f for f in required if f not in obj]
+    return missing
 
-## What not to do
+print(validate({"city": "Hyderabad"}, ["city", "temp_c"]))
+print(validate({"city": "Hyderabad", "temp_c": 28}, ["city", "temp_c"]))`,
+          expectedOutput: "['temp_c']\n[]",
+        },
+        {
+          title: "Repair a trailing comma",
+          code: String.raw`import json
 
-Do not parse with a regular expression, do not \`eval\` the model's output, and do not accept "mostly right" JSON by guessing at missing fields. A schema is a contract: either the output meets it, or the call failed and the caller decides what to do next.
+broken = '{"city": "Hyderabad", "temp_c": 28,}'
+fixed = broken.replace(",}", "}")
+print(json.loads(fixed))`,
+          expectedOutput: "{'city': 'Hyderabad', 'temp_c': 28}",
+        },
+      ],
+    },
+    {
+      heading: "What not to do",
+      text: `Do not parse with a regular expression, do not \`eval\` the model's output, and do not accept "mostly right" JSON by guessing at missing fields. A schema is a contract: either the output meets it, or the call failed and the caller decides what to do next.
 
 > Why it matters in production: structured output is what lets an LLM drive tools, fill a database row, or return a decision a program can act on. Every agentic system you build later stands on this: the model proposes JSON, the code validates it, and invalid output is a retry, not a crash.`,
+      examples: [
+        {
+          title: "Single quotes are not JSON",
+          code: String.raw`import json
+
+text = "{'city': 'Hyderabad'}"
+try:
+    print(json.loads(text))
+except json.JSONDecodeError as e:
+    print("rejected:", e.msg)`,
+          expectedOutput: "rejected: Expecting property name enclosed in double quotes",
+        },
+      ],
+    },
+  ],
   challenge: {
     title: "Schema validation and retry on parse failure",
     prompt: `Implement \`extract_json\`, \`validate_output\` and \`parse_structured\`. Extraction takes the first \`{\` to the last \`}\`. Validation reports every missing or wrongly-typed field in one error. \`parse_structured\` retries with the repair function, then gives up loudly.`,

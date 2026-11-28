@@ -6,6 +6,26 @@
 
 export type DayKind = "content" | "exam" | "capstone" | "buffer";
 
+export interface TryItExample {
+  /** short label shown above the example, e.g. "Count the pairs" */
+  title: string;
+  /** python code loaded into the editor */
+  code: string;
+  /** expected stdout, shown beside the editor for comparison */
+  expectedOutput: string;
+}
+
+/**
+ * One W3Schools-style lesson section: a single idea, a short text,
+ * and 1–3 runnable examples. The lesson is the ordered list of sections.
+ */
+export interface LessonSection {
+  heading: string;
+  /** short markdown text, 2–4 paragraphs */
+  text: string;
+  examples: TryItExample[];
+}
+
 export interface QuizQuestion {
   question: string;
   options: string[];
@@ -40,8 +60,8 @@ export interface DayContent {
   concept: string;
   /** planned minutes for the day, from the outline (~80) */
   minutes: number;
-  /** lesson body, markdown */
-  lesson: string;
+  /** lesson as ordered sections (W3Schools-style: one idea each) */
+  sections: LessonSection[];
   challenge?: Exercise;
   bugHunt?: Exercise;
   quiz?: QuizQuestion[];

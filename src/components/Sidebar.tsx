@@ -13,7 +13,7 @@ export function Sidebar() {
   const { xp, level, streak, completedDays } = useProgress();
 
   return (
-    <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-sidebar">
+    <aside className="hidden w-60 shrink-0 flex-col border-r border-line bg-sidebar md:flex">
       <div className="px-5 pb-4 pt-6">
         <p className="text-base font-medium text-ink">100 days</p>
         <p className="mt-0.5 text-xs text-ink3">Coding + GenAI, one day at a time</p>
